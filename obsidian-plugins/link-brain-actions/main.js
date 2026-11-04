@@ -10269,7 +10269,7 @@ ${String(r.all || r.err || "").trim()}`);
         if (!quiet) {
           const kind = resultKind(res.code);
           const actions = kind === "account" ? [{ label: "去扫码 / 验证", run: () => plugin.openSetupPage?.("status") }] : kind === "reader" ? [{ label: "重试", run: () => runAll() }] : res.noResult ? [{ label: "打开日志", run: () => plugin.openActionLog?.() }] : null;
-          plugin.notify(res.message || (res.ok ? "都跑完了" : "没跑完"), { kind: res.ok ? "ok" : kind ? "warn" : "error", ms: kind ? 0 : void 0, actions });
+          plugin.notify(res.message || (res.ok ? "都跑完了" : "没跑完"), { kind: res.ok ? "ok" : kind ? "warn" : "error", ms: kind && !res.ok ? 0 : void 0, actions });
         }
         loadPlan(true).catch(() => {
         });
@@ -11157,7 +11157,7 @@ var require_backend_install = __commonJS({
         return { ok: true, path: dest };
       })();
     }
-    function run(exe, args, { env = process.env, cwd = void 0, onLine = null, timeoutMs = 0 } = {}) {
+    function run(exe, args, { env = process.env, cwd = void 0, onLine = null, timeoutMs = 0, kill = null } = {}) {
       return new Promise((resolve) => {
         let out = "", err = "", buf = "", timer = null, child;
         try {
@@ -11205,15 +11205,16 @@ var require_backend_install = __commonJS({
         child.on("close", (code) => finish(timedOut ? -2 : code == null ? -1 : code, timedOut ? `超过 ${Math.round(timeoutMs / 6e4)} 分钟没有结果，已停止` : void 0));
         if (timeoutMs > 0) timer = setTimeout(() => {
           timedOut = true;
-          killTree(child);
+          killTree(child, { kill });
           setTimeout(() => finish(-2, `超过 ${Math.round(timeoutMs / 6e4)} 分钟没有结果，已停止`), 5e3);
         }, timeoutMs);
       });
     }
-    function killTree(child, { platform = process.platform, spawnSyncImpl = require("child_process").spawnSync } = {}) {
-      if (isWin(platform) && child && child.pid) {
+    function killTree(child, { kill = null } = {}) {
+      if (kill && child && child.pid) {
         try {
-          spawnSyncImpl("taskkill", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true, timeout: 15e3 });
+          Promise.resolve(kill(child.pid)).catch(() => {
+          });
         } catch {
         }
       }
@@ -11221,6 +11222,11 @@ var require_backend_install = __commonJS({
         child.kill("SIGKILL");
       } catch {
       }
+    }
+    function withKiller(runImpl, plugin) {
+      const kill = plugin && typeof plugin.killTree === "function" ? (pid) => plugin.killTree(pid) : null;
+      if (!kill) return runImpl;
+      return (exe, args, opts = {}) => runImpl(exe, args, { kill, ...opts });
     }
     var INSTALL_LOCK_STALE_MS = 3 * 36e5;
     function pidAlive(pid) {
@@ -11376,6 +11382,7 @@ var require_backend_install = __commonJS({
       uvRelease = null,
       pythonVersion = PYTHON_VERSION
     } = {}) {
+      runImpl = withKiller(runImpl, plugin);
       const stages = {};
       const progress = (stage, patch) => {
         const cur = stages[stage] || { stage, label: STAGE_LABEL[stage] || stage, done: null, total: null, text: "", state: "running" };
@@ -11515,6 +11522,7 @@ var require_backend_install = __commonJS({
       return !!rel && !rel.startsWith("..") && !path2.isAbsolute(rel) && /^py(-|$)/.test(rel.split(/[\\/]/)[0]);
     }
     async function rollbackBackend(plugin, { env = process.env, platform = process.platform, home = homeDir({ env }), runImpl = run } = {}) {
+      runImpl = withKiller(runImpl, plugin);
       const cfg = readConfig(home);
       const cur = managedDir(home), prev = typeof cfg[PREV_DIR_KEY] === "string" ? cfg[PREV_DIR_KEY].trim() : "";
       if (!prev) return fail("SKIPPED.NOT_CONFIGURED", "没有上一版后端可退（还没更新过）");
@@ -11551,6 +11559,7 @@ var require_backend_install = __commonJS({
     module2.exports = {
       takeInstallLock,
       killTree,
+      withKiller,
       versionText,
       ensureBackend,
       rollbackBackend,

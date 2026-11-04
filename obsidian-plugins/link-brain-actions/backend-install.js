@@ -158,7 +158,8 @@ function download(url, dest, { sha256 = '', onProgress = null, request = null, l
 }
 
 // —— 子进程（只给 uv / PowerShell / tar 用；不许起 Python）——
-function run(exe, args, { env = process.env, cwd = undefined, onLine = null, timeoutMs = 0 } = {}) {
+// kill(pid)：超时时整棵结束的函数（插件传 plugin.killTree——CONVENTIONS §6.2：杀树只有它一个入口，跳过读取服务）；没给就只杀直接子进程
+function run(exe, args, { env = process.env, cwd = undefined, onLine = null, timeoutMs = 0, kill = null } = {}) {
   return new Promise(resolve => {
     let out = '', err = '', buf = '', timer = null, child;
     try { child = spawn(exe, args, { env, cwd, windowsHide: true }); }
@@ -174,16 +175,25 @@ function run(exe, args, { env = process.env, cwd = undefined, onLine = null, tim
     // 5 秒还没退也照样收尾，免得这里一直挂着
     if (timeoutMs > 0) timer = setTimeout(() => {
       timedOut = true;
-      killTree(child);
+      killTree(child, { kill });
       setTimeout(() => finish(-2, `超过 ${Math.round(timeoutMs / 60000)} 分钟没有结果，已停止`), 5000);
     }, timeoutMs);
   });
 }
-function killTree(child, { platform = process.platform, spawnSyncImpl = require('child_process').spawnSync } = {}) {
-  if (isWin(platform) && child && child.pid) {
-    try { spawnSyncImpl('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, timeout: 15000 }); } catch {}
+// 1105：不再自己 taskkill /T（CONVENTIONS §6.2 禁止，tests/test_procs.py 守着——0929 它把读取服务和浏览器一起杀过）。
+// 杀树经插件的 killTree（按进程表选后代、跳过读取服务）；没有插件（单测 / 命令行）就只杀直接子进程
+function killTree(child, { kill = null } = {}) {
+  if (kill && child && child.pid) {
+    try { Promise.resolve(kill(child.pid)).catch(() => {}); } catch {}
   }
   try { child.kill('SIGKILL'); } catch {}
+}
+
+// 子进程超时的杀树交给插件的 killTree（§6.2）；单测注入的 runImpl 照旧收到 kill，自己决定理不理
+function withKiller(runImpl, plugin) {
+  const kill = plugin && typeof plugin.killTree === 'function' ? pid => plugin.killTree(pid) : null;
+  if (!kill) return runImpl;
+  return (exe, args, opts = {}) => runImpl(exe, args, { kill, ...opts });
 }
 
 // —— 1104（审查 4）：装后端跨进程一把锁（两个 Obsidian 窗口 / 两个库共用 ~/.link-brain/py）——
@@ -296,6 +306,7 @@ function pythonLineText(line) {
 //   upgrade=true：装到 ~/.link-brain/py-<BACKEND_RELEASE.version>/，自检过了才把 config.json 的 backend_dir 指过去；上一版留一份（再早的删）。
 async function ensureBackend(plugin, { onProgress = null, upgrade = false, env = process.env, platform = process.platform, arch = process.arch,
   home = homeDir({ env }), request = null, runImpl = run, release = BACKEND_RELEASE, uvRelease = null, pythonVersion = PYTHON_VERSION } = {}) {
+  runImpl = withKiller(runImpl, plugin);
   const stages = {};
   const progress = (stage, patch) => {
     const cur = stages[stage] || { stage, label: STAGE_LABEL[stage] || stage, done: null, total: null, text: '', state: 'running' };
@@ -416,6 +427,7 @@ function insideManaged(home, dir) { const rel = path.relative(home, dir); return
 
 // 退回上一版：backend_dir ↔ backend_prev_dir 对调（上一版目录得还在、里面有后端）。不删任何目录。
 async function rollbackBackend(plugin, { env = process.env, platform = process.platform, home = homeDir({ env }), runImpl = run } = {}) {
+  runImpl = withKiller(runImpl, plugin);
   const cfg = readConfig(home);
   const cur = managedDir(home), prev = typeof cfg[PREV_DIR_KEY] === 'string' ? cfg[PREV_DIR_KEY].trim() : '';
   if (!prev) return fail('SKIPPED.NOT_CONFIGURED', '没有上一版后端可退（还没更新过）');
@@ -436,5 +448,5 @@ function managedInfo({ env = process.env, platform = process.platform, home = ho
     installed: fs.existsSync(venvBackend(dir, platform)), prev: typeof cfg[PREV_DIR_KEY] === 'string' && cfg[PREV_DIR_KEY] ? cfg[PREV_DIR_KEY] : '' };
 }
 
-module.exports = { takeInstallLock, killTree, versionText, ensureBackend, rollbackBackend, managedInfo, download, extractUv, selfCheck, run, uvAsset, uvEnv, homeDir, managedDir, uvExe, venvPython, venvBackend,
+module.exports = { takeInstallLock, killTree, withKiller, versionText, ensureBackend, rollbackBackend, managedInfo, download, extractUv, selfCheck, run, uvAsset, uvEnv, homeDir, managedDir, uvExe, venvPython, venvBackend,
   readConfig, writeConfig, fileUrl, uvInstallMeter, pythonLineText, UV_RELEASE, BACKEND_RELEASE, BACKEND_EXTRAS, PYTHON_VERSION, STAGES };

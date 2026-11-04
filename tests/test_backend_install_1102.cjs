@@ -197,11 +197,21 @@ const listen = () => new Promise(r => server.listen(0, '127.0.0.1', () => r(`htt
     assert.equal(busy.ok, false); assert.equal(busy.code, 'TRANSIENT.BUSY'); assert.match(busy.message, /另一个 Obsidian 窗口正在装后端/);
     assert.equal(calls.length, 0, '别的窗口在装就不下载、不起进程');
   }
-  // 1104（审查 3）：超时整棵结束（Windows 用 taskkill /T），再收尾
+  // 1104（审查 3）：超时整棵结束，再收尾。1105：杀树经插件的 killTree（§6.2 禁止自己 taskkill /T），没有插件就只杀直接子进程
   {
     const seen = [];
-    B.killTree({ pid: 42, kill: s => seen.push('kill ' + s) }, { platform: 'win32', spawnSyncImpl: (exe, args) => seen.push([exe, ...args].join(' ')) });
-    assert.deepEqual(seen, ['taskkill /PID 42 /T /F', 'kill SIGKILL']);
+    B.killTree({ pid: 42, kill: s => seen.push('kill ' + s) }, { kill: pid => { seen.push('tree ' + pid); } });
+    assert.deepEqual(seen, ['tree 42', 'kill SIGKILL']);
+    seen.length = 0;
+    B.killTree({ pid: 42, kill: s => seen.push('kill ' + s) });
+    assert.deepEqual(seen, ['kill SIGKILL'], '没有插件：只杀直接子进程');
+    // ensureBackend 把 plugin.killTree 接到每次 runImpl 的 kill 上
+    const got = [];
+    const wrapped = B.withKiller((exe, args, o) => { got.push(o.kill ? 'has-kill' : 'no-kill'); return { code: 0, out: '', err: '' }; }, { killTree: async () => [] });
+    wrapped('x', [], { timeoutMs: 1 });
+    assert.deepEqual(got, ['has-kill']);
+    const r0 = () => {};
+    assert.equal(B.withKiller(r0, null), r0, '没有插件：runImpl 原样返回');
     const r = await B.run(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { timeoutMs: 300 });
     assert.equal(r.code, -2); assert.match(r.err, /已停止/);
   }

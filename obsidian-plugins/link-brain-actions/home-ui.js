@@ -313,7 +313,9 @@ module.exports = function homeUI(obsidian, plugin) {
       const actions = kind === 'account' ? [{ label: '去扫码 / 验证', run: () => plugin.openSetupPage?.('status') }]
         : kind === 'reader' ? [{ label: '重试', run: () => runAll() }]
         : res.noResult ? [{ label: '打开日志', run: () => plugin.openActionLog?.() }] : null;
-      plugin.notify(res.message || (res.ok ? '都跑完了' : '没跑完'), { kind: res.ok ? 'ok' : kind ? 'warn' : 'error', ms: kind ? 0 : undefined, actions });
+      // 1105（虚拟机截图 26 / 27）：「装好了，还没同步」是成功，不该常驻（以前 kind 一有就 ms:0，盖住设置页导航 40 分钟）；
+      // 只有真要人处理（没成）的才常驻到点掉
+      plugin.notify(res.message || (res.ok ? '都跑完了' : '没跑完'), { kind: res.ok ? 'ok' : kind ? 'warn' : 'error', ms: kind && !res.ok ? 0 : undefined, actions });
     }
     loadPlan(true).catch(() => {});
     // 1103：这一轮跑的时候才扫了码（同步那步跳过了）→ 接着再跑一轮，这次会同步
