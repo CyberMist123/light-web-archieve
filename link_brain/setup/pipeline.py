@@ -353,10 +353,13 @@ def _steps(emit: Emit, sel: list[str], stages: list[dict[str, Any]], state: dict
               "text": text})
         return row
 
+    step_res: dict[str, Any] = {}   # 上一步子命令最后的结果 JSON（sync 失败时看 code 是号的事还是读取组件挂了）
+
     def step(stage: str, args: list[str], env_extra: dict[str, str] | None = None) -> int | None:
         say(stage, "running", "")
         last = {"t": 0.0}
-        res: dict[str, Any] = {}
+        res: dict[str, Any] = step_res
+        res.clear()
 
         def on_line(line) -> None:
             if isinstance(line, dict):
@@ -381,7 +384,12 @@ def _steps(emit: Emit, sel: list[str], stages: list[dict[str, Any]], state: dict
         elif rc in (2, 3):
             say(stage, "partial", f"做了一部分：{said or '有几篇没处理完'}（{again}）")
         elif rc == 5:
-            say(stage, "failed", "小红书要你处理（验证 / 登录），这一步先停")
+            # 1105（虚拟机实测）：退 5 不一定是号的事——读取服务半路挂了（浏览器起不来自己退出）也退 5，按 code 分开说
+            code5 = str(res.get("code") or "")
+            if code5 in READER_DOWN_CODES:
+                say(stage, "failed", f"读取组件在这一步没起来（{code5}）：点「重试」会再拉起一次；仍不行看 ~/.link-brain/reader.log")
+            else:
+                say(stage, "failed", "小红书要你处理（验证 / 登录），这一步先停")
         elif rc == 6:
             say(stage, "failed", "号正被别的任务用着，这一步先跳过")
         else:
@@ -471,8 +479,22 @@ def _steps(emit: Emit, sel: list[str], stages: list[dict[str, Any]], state: dict
     else:
         rc = step("sync", ["sync-favorites", "--limit", "0", "--extract"], {"LINK_BRAIN_SYNC_TRIGGER": "manual"})
         if rc == 5:
-            blocked_why = blocked_why or "小红书要你处理（验证 / 登录）"
-            blocked_code = blocked_code or "NEEDS_HUMAN"
+            code5 = str(step_res.get("code") or "")
+            if code5 in READER_DOWN_CODES:
+                # 1105（虚拟机实测）：同步途中读取服务挂了（僵尸浏览器占着目录 → 新服务起不来自己退出）——这是读取组件的事，
+                # 不是号的事：结果归 TRANSIENT.DISCONNECTED（插件给「重试」），顺手再拉起一次读取服务，让「重试」一点就能用。
+                # 不在这一轮里重读收藏（规矩：绝不连读收藏）。
+                reader_down = True
+                blocked_code = blocked_code or "TRANSIENT.DISCONNECTED"
+                blocked_why = blocked_why or f"同步时读取组件没起来（{code5}）"
+                try:
+                    from ..sources.xiaohongshu import accounts
+                    accounts.ensure_reader()
+                except Exception as exc:  # noqa: BLE001 - 拉不起来就留给「重试」
+                    blocked_why += f"；再拉起也没成：{errtext(exc)}"[:200]
+            else:
+                blocked_why = blocked_why or "小红书要你处理（验证 / 登录）"
+                blocked_code = blocked_code or "NEEDS_HUMAN"
     sel = cur_sel(sel)
     if _ai_on(sel, "summaryAI") or _ai_on(sel, "visionAI"):
         step("enrich", ["enrich", "--pending", "--budget-min", "60"])
