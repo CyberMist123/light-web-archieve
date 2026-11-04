@@ -1302,12 +1302,12 @@ class LinkBrainActions extends Plugin {
     try { const base = this.app?.vault?.adapter?.getBasePath?.(), cfg = this.app?.vault?.configDir; if (base && cfg) env.LINK_BRAIN_OBSIDIAN_DIR = path.join(base, cfg); } catch {}
     return extra ? { ...env, ...extra } : env;
   }
-  pyChild(args, { env = null } = {}) {
+  pyChild(args, { env = null, detached = false } = {}) {
     const b = this.currentBackend();
     if (b.mode === 'missing') throw Object.assign(new Error(this.backendMissingText()), { code: 'ENOENT', backendMissing: true });
     // 1102：仓库模式但找不到 Python（PATH 里没有 / 只有商店别名桩）——不起进程，直接说那一句
     if (b.mode === 'repo' && !b.exe) throw Object.assign(new Error(PYTHON_MISSING_TEXT), { code: 'ENOENT', pythonMissing: true });
-    const opts = { env: this.pyEnv(env), windowsHide: true };
+    const opts = { env: this.pyEnv(env), windowsHide: true, detached: !!detached };   // detached：互斥长任务不进 Electron 的 Job（见 spawnPy）
     opts.cwd = b.mode === 'repo' ? (b.cwd || this.repoRoot) : (this.vaultDir || require('os').homedir());
     return spawn(b.exe, backendArgv(b, args), opts);
   }
@@ -1334,7 +1334,11 @@ class LinkBrainActions extends Plugin {
         resolve({ code: timedOut ? -2 : code, json: parseLastJson(out), out, err: spawnError != null ? spawnError : err, all, timedOut });
       };
       try {
-        child = raw ? spawn(raw.exe, raw.args, { cwd: raw.cwd, env: this.pyEnv(env), windowsHide: true }) : this.pyChild(args, { env });
+        // 1105（虚拟机实测：同步中关 Obsidian，`setup run` 跟着死、它起的同步子进程成了孤儿、写进度 EINVAL 失败）：
+        // Electron/libuv 把子进程放进「父进程退出就全杀」的 Job；互斥长任务（一键装好 / 同步 / 抓评论）要在 Obsidian 关掉后接着跑完，
+        // 得 detached（不进那个 Job）+ unref。管道照旧（进度边读边画）；Obsidian 关了管道断掉，Python 侧 stdout_emit 切到日志文件接着写。
+        child = raw ? spawn(raw.exe, raw.args, { cwd: raw.cwd, env: this.pyEnv(env), windowsHide: true, detached: !!exclusive }) : this.pyChild(args, { env, detached: !!exclusive });
+        if (exclusive) { try { child.unref?.(); } catch {} }
       } catch (e) {
         if (exclusive) this.running = null;
         finish(-1, e.message); return;
@@ -1783,13 +1787,19 @@ class LinkBrainActions extends Plugin {
     this.stateRegistry().then(reg => { registry = reg || {}; if (current && current.code) paint(current); }).catch(() => {});
     // S4：打开设置页不再开浏览器访问小红书——10 分钟内的缓存直接画；过期先画缓存、后台浅查；没缓存才「检查中」+ 浅查。
     // deep=true（「重新检查」/ 主按钮重试）才深查。
+    let retriedTimeout = false;
     const refresh = async (deep = false) => {
       const cached = this.accountCache;
       if (!deep && cached && !(await this.accountCacheStale())) { paint({...cached.row, _at: checkedAtOf(cached.row, cached.at)}); return; }
       if (!deep && this.accountCache) paint({...this.accountCache.row, _at: checkedAtOf(this.accountCache.row, this.accountCache.at)}, true);
       else paint({state: 'checking'}, true);
       try { const r = await platform.status(this, deep); paint({...r, _at: checkedAtOf(r, Date.now())}); }
-      catch (e) { paint({state: 'error', next_step: e.message, action: 'retry'}); if (this.firstRunBusy()) recheckWhenBackend(); }
+      catch (e) {
+        paint({state: 'error', next_step: e.message, action: 'retry'});
+        if (this.firstRunBusy()) recheckWhenBackend();
+        // 1105（虚拟机实测：升级后机器正忙，账号查询 20 秒超时就一直停在「未登录 · 超过 20 秒没有结果」）：超时的自动再查一次（1 分钟后，浅查）
+        else if (e && e.timedOut && !retriedTimeout) { retriedTimeout = true; setTimeout(() => { if (box.isConnected !== false) refresh().catch(() => {}); }, 60000); }
+      }
     };
     // 1104（虚拟机实测）：首次启用时后端还在装，卡片查不了停在「正在安装后端程序」——后端装好以后它一直不变。
     // 挂到懒人安装的重画上：后端一能用就自动重查一次（浅查，不开浏览器）；卡片已经不在页面上就撤掉

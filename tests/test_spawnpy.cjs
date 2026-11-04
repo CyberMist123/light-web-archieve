@@ -43,6 +43,13 @@ const Plugin = context.module.exports;
   assert.equal(spawned[0].opts.env.PYTHONIOENCODING, 'utf-8');
   assert.deepEqual({ ...r.json }, { ok: true, n: 3 }); assert.equal(r.code, 0); assert.equal(r.err, 'warn\n');
   assert.ok(r.all.includes('进度一行') && r.all.includes('warn'));
+  // 1105（虚拟机实测）：轻量调用不 detached；互斥长任务（一键装好 / 同步）detached——Obsidian 关掉时不被 Electron 的 Job 一起杀掉，接着跑完
+  assert.equal(!!spawned[0].opts.detached, false, '轻量调用跟着 Obsidian 走');
+  script = () => ({ stdout: '{"type":"result","ok":true}\n', code: 0 });
+  r = await p.spawnPy(['-m', 'link_brain', 'setup', 'run'], { exclusive: true, label: '装好并跑完' });
+  assert.equal(spawned.at(-1).opts.detached, true, '互斥长任务 detached（不进父进程退出就全杀的 Job）');
+  assert.equal(spawned.at(-1).opts.windowsHide, true);
+  assert.equal(p.running, null, '跑完放开互斥位');
 
   // runPy：退出码≠0 且没 JSON → 抛 stderr 尾三行
   script = () => ({ stdout: '', stderr: 'l1\nl2\nl3\nl4\n', code: 1 });
