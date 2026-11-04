@@ -14061,11 +14061,11 @@ var LinkBrainActions = class extends Plugin {
     }
     return extra ? { ...env, ...extra } : env;
   }
-  pyChild(args, { env = null } = {}) {
+  pyChild(args, { env = null, detached = false } = {}) {
     const b = this.currentBackend();
     if (b.mode === "missing") throw Object.assign(new Error(this.backendMissingText()), { code: "ENOENT", backendMissing: true });
     if (b.mode === "repo" && !b.exe) throw Object.assign(new Error(PYTHON_MISSING_TEXT), { code: "ENOENT", pythonMissing: true });
-    const opts = { env: this.pyEnv(env), windowsHide: true };
+    const opts = { env: this.pyEnv(env), windowsHide: true, detached: !!detached };
     opts.cwd = b.mode === "repo" ? b.cwd || this.repoRoot : this.vaultDir || require("os").homedir();
     return spawn(b.exe, backendArgv(b, args), opts);
   }
@@ -14098,7 +14098,13 @@ var LinkBrainActions = class extends Plugin {
         resolve({ code: timedOut ? -2 : code, json: parseLastJson(out), out, err: spawnError != null ? spawnError : err, all, timedOut });
       };
       try {
-        child = raw ? spawn(raw.exe, raw.args, { cwd: raw.cwd, env: this.pyEnv(env), windowsHide: true }) : this.pyChild(args, { env });
+        child = raw ? spawn(raw.exe, raw.args, { cwd: raw.cwd, env: this.pyEnv(env), windowsHide: true, detached: !!exclusive }) : this.pyChild(args, { env, detached: !!exclusive });
+        if (exclusive) {
+          try {
+            child.unref?.();
+          } catch {
+          }
+        }
       } catch (e) {
         if (exclusive) this.running = null;
         finish(-1, e.message);
@@ -14786,6 +14792,7 @@ var LinkBrainActions = class extends Plugin {
       if (current && current.code) paint(current);
     }).catch(() => {
     });
+    let retriedTimeout = false;
     const refresh = async (deep = false) => {
       const cached = this.accountCache;
       if (!deep && cached && !await this.accountCacheStale()) {
@@ -14800,6 +14807,13 @@ var LinkBrainActions = class extends Plugin {
       } catch (e) {
         paint({ state: "error", next_step: e.message, action: "retry" });
         if (this.firstRunBusy()) recheckWhenBackend();
+        else if (e && e.timedOut && !retriedTimeout) {
+          retriedTimeout = true;
+          setTimeout(() => {
+            if (box.isConnected !== false) refresh().catch(() => {
+            });
+          }, 6e4);
+        }
       }
     };
     let waitingBackend = null;
