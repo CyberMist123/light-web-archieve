@@ -6391,6 +6391,10 @@ var require_onboarding_ui = __commonJS({
             });
             const got = await installBackend({ quiet: true });
             if (!got || !got.ok || plugin.currentBackend().mode === "missing") {
+              try {
+                plugin.homeUI().state().startupPending = true;
+              } catch {
+              }
               noticeWithButton(plugin.backendMissingText() + (got && got.message ? "（自动安装没做成：" + got.message + "）" : ""), "复制安装命令", () => copy(BACKEND_INSTALL2), 3e4);
               return "backend-missing";
             }
@@ -6671,7 +6675,7 @@ var require_settings_v6 = __commonJS({
         }
       };
       const whenIdle = async () => {
-        for (let i = 0; i < 400 && installing(); i++) await new Promise((r) => setTimeout(r, 3e3));
+        for (let i = 0; i < 2400 && installing(); i++) await new Promise((r) => setTimeout(r, 3e3));
       };
       const loadUsage = (force = false) => {
         if (force) delete cache.usage;
@@ -7709,7 +7713,7 @@ var require_settings_v6 = __commonJS({
       };
       const asrValue = () => {
         const m = (S().asrAI || {}).mode;
-        return m === "http" ? "http" : m === "capswriter" || m === "media" ? "local" : "off";
+        return m === "http" ? "http" : (m === "capswriter" || m === "media") && planOn("asr") !== false ? "local" : "off";
       };
       const visionValue = () => {
         const ocrOn = planOn("ocr");
@@ -9917,7 +9921,7 @@ var require_home_ui = __commonJS({
       const lastLabel = state.stages.length ? state.stages[state.stages.length - 1].label || "" : "";
       if (state.current) {
         run.current = state.current;
-        run.stages[state.current] = { label: STAGE_LABEL[state.current] || state.current, index: Object.keys(run.stages).length + 1, count, state: "running", text: "" };
+        run.stages[state.current] = { label: STAGE_LABEL[state.current] || state.current, index: Object.keys(run.stages).length + 1, count, state: "running", text: String(state.detail || "") };
       }
       if (!state.running && state.result && typeof state.result === "object") {
         run.state = "done";
@@ -10273,11 +10277,17 @@ ${String(r.all || r.err || "").trim()}`);
         }
         loadPlan(true).catch(() => {
         });
-        if (st.syncAfterRun) {
-          st.syncAfterRun = false;
-          setTimeout(() => runAll({ quiet }).catch((e) => console.error("[lb] 登录后接着同步没起来", e)), 1500);
-        }
+        if (await takeSyncAfterRun(res)) setTimeout(() => runAll({ quiet }).catch((e) => console.error("[lb] 登录后接着同步没起来", e)), 1500);
         return res;
+      }
+      async function takeSyncAfterRun(res) {
+        const st = S();
+        const had = !!(st.syncAfterRun || setup().syncAfterRun);
+        if (!had) return false;
+        st.syncAfterRun = false;
+        delete setup().syncAfterRun;
+        await save();
+        return !(res && res.synced);
       }
       const resumedRunning = () => {
         const r = S().run;
@@ -10347,10 +10357,7 @@ ${String(r.all || r.err || "").trim()}`);
           plugin.taskChanged?.();
           if (next.state === "done") {
             stop();
-            if (st.syncAfterRun) {
-              st.syncAfterRun = false;
-              setTimeout(() => runAll().catch((e) => console.error("[lb] 登录后接着同步没起来", e)), 1500);
-            }
+            if (await takeSyncAfterRun(next.result)) setTimeout(() => runAll().catch((e) => console.error("[lb] 登录后接着同步没起来", e)), 1500);
             const res = next.result;
             plugin.notify(res.message || (res.ok ? "都跑完了" : "没跑完"), {
               kind: res.ok ? "ok" : res.interrupted ? "warn" : "error",
@@ -10416,7 +10423,11 @@ ${String(r.all || r.err || "").trim()}`);
           st.planError = null;
           loadPlan(true).catch(() => {
           });
-          if (st.asrPending) installAsr();
+          if (st.asrPending || setup().asrPending) installAsr();
+          if (!upgrade && st.startupPending) {
+            st.startupPending = false;
+            if (!quiet && typeof plugin.startupChecks === "function") Promise.resolve(plugin.startupChecks()).catch((e) => console.error("[lb] 装好后端后的启动检查没做完", e));
+          }
         }
         return res;
       }
@@ -10435,7 +10446,16 @@ ${String(r.all || r.err || "").trim()}`);
           console.error("[lb] 上次的安装进度没读到", e);
         }
         if (resumedRunning()) return "resumed";
-        if (s.firstRunAt) return "done-before";
+        if (s.asrPending && !(S().asrRun && S().asrRun.state === "running")) installAsr();
+        if (s.firstRunAt) {
+          if (s.syncAfterRun && !plugin.running) {
+            delete s.syncAfterRun;
+            await save();
+            runAll().catch((e) => console.error("[lb] 登录后接着同步没起来", e));
+            return "sync-after-login";
+          }
+          return "done-before";
+        }
         s.firstRunAt = (/* @__PURE__ */ new Date()).toISOString();
         let fresh = true;
         try {
@@ -10710,6 +10730,11 @@ ${String(r.all || r.err || "").trim()}`);
             const line = plugin.syncProgressText ? plugin.syncProgressText(await plugin.readSyncStatus()) : "";
             if (line !== S().syncLine) {
               S().syncLine = line;
+              const run = S().run;
+              if (line && run && run.state === "running" && run.current === "sync") {
+                plugin.runningProgress = line;
+                plugin.taskChanged?.();
+              }
               if (alive2) paintRun();
             }
           } catch {
@@ -10822,6 +10847,7 @@ ${String(r.all || r.err || "").trim()}`);
         if (!cs.some((x) => x.id === id)) throw new Error("功能清单里没有「" + id + "」");
         if (new Set(effective()).has(id) === !!v) return;
         const snap = snapRuntime();
+        const hadAsr = (setup().selected || []).includes("asr");
         setup().selected = nextSelection(effective(), id, v, cs);
         setup().aiSynced = true;
         try {
@@ -10833,12 +10859,26 @@ ${String(r.all || r.err || "").trim()}`);
         } finally {
           repaint();
         }
+        afterAsrChoice(hadAsr);
+      }
+      function afterAsrChoice(hadAsr) {
+        const st = S();
+        const has = (setup().selected || []).includes("asr");
+        if (has && !hadAsr && !asrReady()) installAsr();
+        else if (!has && hadAsr) {
+          st.asrPending = false;
+          if (setup().asrPending) {
+            delete setup().asrPending;
+            save();
+          }
+        }
       }
       async function applyPreset(name = "recommended") {
         if (!S().plan) await loadPlan();
         const cs = comps();
         const want = (S().plan && S().plan.presets && S().plan.presets[name] || LIGHT).filter((id) => !AI_CAP[id] || aiReady(id));
         const snap = snapRuntime();
+        const hadAsr = (setup().selected || []).includes("asr");
         setup().selected = withDeps(want, cs);
         try {
           await applyRuntime(new Set(setup().selected));
@@ -10849,6 +10889,7 @@ ${String(r.all || r.err || "").trim()}`);
         } finally {
           repaint();
         }
+        afterAsrChoice(hadAsr);
       }
       const isOn = (id) => new Set(effective()).has(id);
       const choiceOn = (id) => {
@@ -10872,12 +10913,18 @@ ${String(r.all || r.err || "").trim()}`);
           if (!on && ps.asrAI.mode === "capswriter") ps.asrAI.mode = "off";
           if (on && asrReady()) ps.asrAI.mode = "capswriter";
         }
+        const hadPending = !!s.asrPending;
+        if (id === "asr" && !on) {
+          S().asrPending = false;
+          delete s.asrPending;
+        }
         try {
           await plugin.saveSettings();
         } catch (e) {
           for (const k of RUNTIME_KEYS) ps[k] = snap[k];
           if (before) s.selected = before;
           else delete s.selected;
+          if (hadPending) s.asrPending = true;
           throw e;
         }
         repaint();
@@ -10886,6 +10933,10 @@ ${String(r.all || r.err || "").trim()}`);
       function installAsr() {
         const st = S();
         if (st.asrRun && st.asrRun.state === "running") return st.asrRun.promise;
+        if (!setup().asrPending) {
+          setup().asrPending = true;
+          save();
+        }
         if (backendMissing()) {
           st.asrPending = true;
           repaint();
@@ -10918,7 +10969,13 @@ ${String(r.all || r.err || "").trim()}`);
           const res = st.asrRun.result || (r.json && r.json.type === "result" ? r.json : { ok: false, message: "视频说话转文字没装上，详情见日志" });
           st.asrRun.result = res;
           st.asrRun.state = "done";
-          if (res.settings_patch) mergeInto(plugin.settings, res.settings_patch);
+          if (res.settings_patch) {
+            const patch = JSON.parse(JSON.stringify(res.settings_patch));
+            if (!choiceOn("asr") && patch.asrAI && typeof patch.asrAI === "object") delete patch.asrAI.mode;
+            mergeInto(plugin.settings, patch);
+          }
+          if (res.ok || !/^TRANSIENT/.test(String(res.code || ""))) delete setup().asrPending;
+          save();
           plugin.notify(res.ok ? "视频说话转文字装好了" : res.message || "视频说话转文字没装上", { kind: res.ok ? "ok" : "error" });
           loadPlan(true).catch(() => {
           });
@@ -11205,16 +11262,23 @@ var require_backend_install = __commonJS({
         child.on("close", (code) => finish(timedOut ? -2 : code == null ? -1 : code, timedOut ? `超过 ${Math.round(timeoutMs / 6e4)} 分钟没有结果，已停止` : void 0));
         if (timeoutMs > 0) timer = setTimeout(() => {
           timedOut = true;
-          killTree(child, { kill });
-          setTimeout(() => finish(-2, `超过 ${Math.round(timeoutMs / 6e4)} 分钟没有结果，已停止`), 5e3);
+          const msg = `超过 ${Math.round(timeoutMs / 6e4)} 分钟没有结果，已停止`;
+          let done = false;
+          const end = () => {
+            if (!done) {
+              done = true;
+              finish(-2, msg);
+            }
+          };
+          killTree(child, { kill }).then(() => setTimeout(end, 1e3), () => setTimeout(end, 1e3));
+          setTimeout(end, 2e4);
         }, timeoutMs);
       });
     }
-    function killTree(child, { kill = null } = {}) {
+    async function killTree(child, { kill = null } = {}) {
       if (kill && child && child.pid) {
         try {
-          Promise.resolve(kill(child.pid)).catch(() => {
-          });
+          await kill(child.pid);
         } catch {
         }
       }
@@ -11223,6 +11287,7 @@ var require_backend_install = __commonJS({
       } catch {
       }
     }
+    var sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
     function withKiller(runImpl, plugin) {
       const kill = plugin && typeof plugin.killTree === "function" ? (pid) => plugin.killTree(pid) : null;
       if (!kill) return runImpl;
@@ -11380,7 +11445,10 @@ var require_backend_install = __commonJS({
       runImpl = run,
       release = BACKEND_RELEASE,
       uvRelease = null,
-      pythonVersion = PYTHON_VERSION
+      pythonVersion = PYTHON_VERSION,
+      waitForLockMs = 60 * 6e4,
+      lockPollMs = 5e3,
+      sleep = sleepMs
     } = {}) {
       runImpl = withKiller(runImpl, plugin);
       const stages = {};
@@ -11406,14 +11474,39 @@ var require_backend_install = __commonJS({
         const uv = uvExe(home, platform);
         const curDir = managedDir(home);
         const targetDir = upgrade ? path2.join(home, `${MANAGED_DIRNAME}-${release.version}`) : curDir;
-        const haveBackend = fs2.existsSync(venvBackend(curDir, platform));
-        if (!upgrade && haveBackend) {
+        let haveBackend = fs2.existsSync(venvBackend(curDir, platform));
+        const relocate = async () => {
+          if (plugin && typeof plugin.locateCollection === "function") {
+            try {
+              await plugin.locateCollection();
+            } catch (e) {
+              console.error("[lb] 后端位置没刷新", e);
+            }
+          }
+        };
+        const checkExisting = async () => {
           for (const [st] of STAGES.slice(0, 4)) progress(st, { state: "skipped", text: "已经有了" });
           progress("check", { text: "正在自检…" });
           const c2 = await selfCheck(curDir, { platform, runImpl, env: uvEnvironment });
-          if (!c2.ok) return bad("check", c2);
-          progress("check", { state: "ok", text: c2.version || "能跑" });
-          return { ok: true, code: "", message: "后端已经装好" + (c2.version ? `（${c2.version}）` : ""), dir: curDir, python: c2.python, exe: c2.exe, stages };
+          if (c2.ok) {
+            progress("check", { state: "ok", text: c2.version || "能跑" });
+            await relocate();
+            return { ok: true, code: "", message: "后端已经装好" + (c2.version ? `（${c2.version}）` : ""), dir: curDir, python: c2.python, exe: c2.exe, stages };
+          }
+          if (!insideManaged(home, curDir)) return bad("check", c2);
+          progress("check", { state: "failed", text: "已有的后端跑不起来，删掉重装：" + c2.message });
+          try {
+            fs2.rmSync(curDir, { recursive: true, force: true });
+          } catch (e) {
+            return bad("check", fail("PERMANENT.BAD_PACKAGE", "坏掉的后端目录删不掉，没法重装（" + e.message + "）：关掉占着它的程序再点一次，或手动删除 " + curDir));
+          }
+          for (const [st] of STAGES.slice(0, 4)) progress(st, { state: "running", text: "" });
+          haveBackend = false;
+          return null;
+        };
+        if (!upgrade && haveBackend) {
+          const r = await checkExisting();
+          if (r) return r;
         }
         if (!release.wheelSha256 || !release.lockSha256) {
           progress("install", { state: "failed", text: "后端发布包还没发布" });
@@ -11421,8 +11514,20 @@ var require_backend_install = __commonJS({
         }
         lock = takeInstallLock(home);
         if (!lock.ok) {
-          progress("uv", { state: "failed", text: "另一个窗口正在装" });
-          return { ...fail("TRANSIENT.BUSY", "另一个 Obsidian 窗口正在装后端（共用同一份），等它装完这里会自己认到；过几分钟再点一次也行"), stages };
+          progress("uv", { text: "另一个 Obsidian 窗口正在装后端（共用同一份），等它装完…" });
+          const until = Date.now() + waitForLockMs;
+          while (!lock.ok && Date.now() < until) {
+            await sleep(lockPollMs);
+            lock = takeInstallLock(home);
+          }
+          if (!lock.ok) {
+            progress("uv", { state: "failed", text: "另一个窗口正在装" });
+            return { ...fail("TRANSIENT.BUSY", "另一个 Obsidian 窗口正在装后端（共用同一份），等它装完这里会自己认到；过几分钟再点一次也行"), stages };
+          }
+          if (!upgrade && fs2.existsSync(venvBackend(curDir, platform))) {
+            const r = await checkExisting();
+            if (r) return r;
+          }
         }
         progress("uv", { text: "检查…" });
         let haveUv = fs2.existsSync(uv) && (await runImpl(uv, ["--version"], { env: uvEnvironment, timeoutMs: 6e4 })).code === 0;
@@ -14800,7 +14905,20 @@ var LinkBrainActions = class extends Plugin {
     if (st?.last_success) return;
     const home = this.homeUI();
     if (this.running === "装好并跑完" || home.resumedRunning?.()) {
+      const run = this.homeState && this.homeState.run;
+      const login = run && run.stages && run.stages.login;
+      const loginPassed = !!(login && login.state && login.state !== "running");
+      if (!loginPassed) {
+        new Notice2("登录好了：懒人安装这一轮接下来就会同步收藏。", 1e4);
+        return;
+      }
       this.homeState.syncAfterRun = true;
+      try {
+        (this.settings.setup || (this.settings.setup = {})).syncAfterRun = true;
+        await this.saveSettings();
+      } catch (e) {
+        console.error("[lb] 「跑完接着同步」没记上", e);
+      }
       new Notice2("登录好了：懒人安装这一轮跑完就接着同步收藏。", 1e4);
       return;
     }
@@ -16747,7 +16865,7 @@ var LinkBrainSettingTab = class extends PluginSettingTab {
     }
     drawPage();
     if (!ob.guideDone) v6.needsGuide().then((yes) => {
-      if (yes && pane.parentNode) {
+      if (yes && pane.parentNode && !this.plugin.settings.onboarding?.guideDone) {
         this.disposeStops();
         pane.empty();
         guideAt();

@@ -56,7 +56,7 @@ def test_cleanup_refuses_running_browser(tmp_path):
 
 @pytest.mark.parametrize('action', ['login', 'login_qr', 'logout'])
 def test_risk_does_not_start_login_or_switch(monkeypatch, action):
-    monkeypatch.setattr(accounts, 'ensure_reader', lambda: {})
+    monkeypatch.setattr(accounts, 'ensure_reader', lambda **kw: {})
     monkeypatch.setattr(accounts, '_hold_file', lambda: {'code': 'ACCOUNT_RISK'})
     monkeypatch.setattr(accounts, 'api', lambda *a, **k: pytest.fail('unexpected request'))
     with pytest.raises(accounts.ReaderError):
@@ -65,7 +65,7 @@ def test_risk_does_not_start_login_or_switch(monkeypatch, action):
 
 def test_login_timeout_does_not_restart_or_retry(monkeypatch):
     calls = []
-    monkeypatch.setattr(accounts, 'ensure_reader', lambda: {})
+    monkeypatch.setattr(accounts, 'ensure_reader', lambda **kw: {})
     monkeypatch.setattr(accounts, '_hold_file', lambda: None)
     monkeypatch.setattr(accounts, 'restart_reader', lambda: pytest.fail('unexpected restart'))
     def timeout(*args, **kwargs):
