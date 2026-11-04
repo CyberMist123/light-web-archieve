@@ -282,6 +282,7 @@ def test_ensure_reader_spawns_detached_with_unchanged_args_env_cwd(monkeypatch, 
     api = _Api(down_for=2)
     monkeypatch.setattr(accounts, "api", api)
     monkeypatch.setattr(accounts.time, "sleep", lambda s: None)
+    monkeypatch.setattr(accounts, "_kill_profile_browsers", lambda: 0)   # 1105：拉起前清僵尸浏览器另有用例（test_install_followups_1105），这里不让它跑 PowerShell
     spawned = []
     monkeypatch.setattr(procs, "spawn_detached", lambda argv, **k: spawned.append((list(argv), k)) or 4242)
     popen = []

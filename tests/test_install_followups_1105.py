@@ -111,3 +111,62 @@ def test_reader_install_reports_busy_when_lock_never_frees(tmp_path, monkeypatch
     out = ri.install(url=url, sha256=sha)
     assert out["ok"] is False and out["code"] == "TRANSIENT.BUSY"
     assert not (tmp_path / "lbhome" / "bin").exists(), "没拿到锁就不动 bin"
+
+
+# ---------------------------------------------------------------- 1105 虚拟机实测：读取服务半路挂了
+
+
+def test_ensure_reader_clears_zombie_profile_browsers_only_when_really_spawning(tmp_path, monkeypatch):
+    """读取服务确认不在（连不上、不在刚拉起的间隔里）→ 拉起前先清掉占着账号目录的僵尸 chrome；服务应答 / 刚拉起过 → 不碰。"""
+    _fake_exe(tmp_path, monkeypatch)
+    monkeypatch.setattr(accounts.time, "sleep", lambda s: None)
+    killed = []
+    monkeypatch.setattr(accounts, "_kill_profile_browsers", lambda: killed.append(1) or 0)
+    spawned = []
+    monkeypatch.setattr(procs, "spawn_detached", lambda *a, **k: spawned.append(a))
+    accounts.home().mkdir(parents=True, exist_ok=True)
+    # 服务应答：不清、不拉
+    monkeypatch.setattr(accounts, "api", _Api(down_for=0))
+    assert accounts.ensure_reader() == {"state": "idle"}
+    assert killed == [] and spawned == []
+    # 服务不在、没拉起过：先清僵尸再拉起
+    monkeypatch.setattr(accounts, "api", _Api(down_for=1))
+    assert accounts.ensure_reader() == {"state": "idle"}
+    assert killed == [1] and len(spawned) == 1
+    # 刚拉起过（间隔内）：不清、不拉
+    monkeypatch.setattr(accounts, "api", _Api(down_for=99))
+    with pytest.raises(accounts.ReaderError):
+        accounts.ensure_reader()
+    assert killed == [1] and len(spawned) == 1
+
+
+def test_setup_run_sync_reader_down_is_transient_not_needs_human(tmp_path, monkeypatch):
+    """同步那一步退 5、结果 code 是 DISCONNECTED（读取服务半路挂了）→ 归 TRANSIENT.DISCONNECTED（插件给「重试」），
+    不说「小红书要你处理」，顺手再拉起读取服务；号的事（CAPTCHA）照旧 NEEDS_HUMAN。"""
+    from link_brain import ai_config, comment_fill
+    from link_brain.setup import components, pipeline
+    p = ai_config.data_json_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    storage.write_json(p, {"setup": {"selected": ["core", "reader", "ocr"], "aiSynced": True}})
+    monkeypatch.setattr(components, "check", lambda ids: {"ok": True, "results": [{"item_id": i, "status": "ready"} for i in ids]})
+    monkeypatch.setattr(comment_fill, "spawn_worker", lambda: {"ok": True, "started": True})
+    relaunched = []
+    monkeypatch.setattr(accounts, "ensure_reader", lambda **kw: relaunched.append(1) or {"state": "idle"})
+
+    def make_child(sync_code):
+        def child(args, *, timeout_min, on_line, env_extra=None):
+            if args[0] == "sync-favorites":
+                on_line({"ok": False, "code": sync_code, "message": "同步已暂停"})
+                return 5, False
+            return 0, False
+        return child
+    out = pipeline.run(lambda e: None, child=make_child("DISCONNECTED"), account_check=lambda: ("", ""), bili_check=lambda: False)
+    assert out["ok"] is False and out["code"] == "TRANSIENT.DISCONNECTED"
+    assert out["message"].startswith(pipeline.READER_MESSAGE) and "要你处理" not in out["message"]
+    st = {s["id"]: (s["state"], s["text"]) for s in out["stages"]}
+    assert st["sync"][0] == "failed" and "读取组件" in st["sync"][1] and "DISCONNECTED" in st["sync"][1]
+    assert st["albums"][0] == "skipped" and "读取组件" in st["albums"][1] or "处理" in st["albums"][1]
+    assert relaunched == [1], "顺手再拉起一次，让「重试」一点就能用"
+    out2 = pipeline.run(lambda e: None, child=make_child("CAPTCHA_REQUIRED"), account_check=lambda: ("", ""), bili_check=lambda: False)
+    assert out2["code"] == "NEEDS_HUMAN" and out2["message"].startswith("先处理小红书")
+    assert relaunched == [1]

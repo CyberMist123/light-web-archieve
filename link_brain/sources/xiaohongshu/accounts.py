@@ -379,6 +379,26 @@ def last_spawn_age() -> float | None:
     return age if age >= 0 else None
 
 
+def _kill_profile_browsers() -> int:
+    """结束命令行里带本账号浏览器目录的 chrome（读取服务已死时留下的僵尸，占着目录锁）。返回杀了几个；非 Windows / 出错 = 0。
+    只在「读取服务确认不在」的路径上调（ensure_reader 拉起前、restart_reader）。"""
+    if os.name != 'nt':
+        return 0
+    profile = str(profile_dir()).replace("'", "''")
+    script = (f"$ps = Get-CimInstance Win32_Process | Where-Object {{ $_.Name -eq 'chrome.exe' -and $_.CommandLine -like '*{profile}*' }}; "
+              "$n = 0; foreach ($p in $ps) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue; $n++ }; Write-Output $n")
+    try:
+        out = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', script], capture_output=True, text=True,
+                             timeout=30, creationflags=subprocess.CREATE_NO_WINDOW)
+        n = int((out.stdout or '0').strip().splitlines()[-1] or 0)
+    except Exception:  # noqa: BLE001 - 清不掉就照旧拉起，让它自己报
+        return 0
+    if n:
+        print(f'[reader] 读取服务不在，清掉了 {n} 个还占着账号浏览器目录的 chrome，再拉起', file=sys.stderr)
+        time.sleep(1)
+    return n
+
+
 def ensure_reader(*, wait: float = 40):
     """服务没起就在本机拉起（脱离父进程，插件/同步退出后仍在）；远程地址不代管。
     1028：SPAWN_GAP_S 秒内刚拉起过就不再拉，直接报 DISCONNECTED（说明几分钟前拉过、还没应答）。"""
@@ -410,6 +430,10 @@ def ensure_reader(*, wait: float = 40):
                         raise
         raise ReaderError('DISCONNECTED', f'读取服务 {age / 60:.0f} 分钟前刚拉起过、还没应答；'
                           f'{(SPAWN_GAP_S - age) / 60:.0f} 分钟后再试拉起', '日志：' + str(log))
+    # 1105（虚拟机实测）：读取服务确认不在了（连不上、也不在刚拉起的间隔里）——它上一次关浏览器卡住、taskkill 没杀掉的 chrome
+    # 还占着账号目录的锁，新拉起的服务「browser launch hung >1m30s」后自己退出，同步失败。拉起前先把这些没主的浏览器清掉。
+    # 只杀命令行里带本账号目录的 chrome；服务活着（上面 api 应答）时根本走不到这里，不会重演 0929 把活服务的浏览器杀掉的事故。
+    _kill_profile_browsers()
     try:
         _atomic_write_text(_spawn_stamp(), str(time.time()))
     except OSError:
