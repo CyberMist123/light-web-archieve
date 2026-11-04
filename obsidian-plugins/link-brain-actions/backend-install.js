@@ -175,19 +175,25 @@ function run(exe, args, { env = process.env, cwd = undefined, onLine = null, tim
     // 5 秒还没退也照样收尾，免得这里一直挂着
     if (timeoutMs > 0) timer = setTimeout(() => {
       timedOut = true;
-      killTree(child, { kill });
-      setTimeout(() => finish(-2, `超过 ${Math.round(timeoutMs / 60000)} 分钟没有结果，已停止`), 5000);
+      const msg = `超过 ${Math.round(timeoutMs / 60000)} 分钟没有结果，已停止`;
+      // 等杀树做完（它要先读进程表找后代；父进程先死了后代就认不出来——GPT 审查 B6）再收尾；杀树本身卡住也最多等 20 秒
+      let done = false;
+      const end = () => { if (!done) { done = true; finish(-2, msg); } };
+      killTree(child, { kill }).then(() => setTimeout(end, 1000), () => setTimeout(end, 1000));
+      setTimeout(end, 20000);
     }, timeoutMs);
   });
 }
 // 1105：不再自己 taskkill /T（CONVENTIONS §6.2 禁止，tests/test_procs.py 守着——0929 它把读取服务和浏览器一起杀过）。
-// 杀树经插件的 killTree（按进程表选后代、跳过读取服务）；没有插件（单测 / 命令行）就只杀直接子进程
-function killTree(child, { kill = null } = {}) {
+// 杀树经插件的 killTree（按进程表选后代、跳过读取服务），**先等它做完**再杀直接子进程（父进程还活着时进程表才认得出后代）；
+// 没有插件（单测 / 命令行）就只杀直接子进程
+async function killTree(child, { kill = null } = {}) {
   if (kill && child && child.pid) {
-    try { Promise.resolve(kill(child.pid)).catch(() => {}); } catch {}
+    try { await kill(child.pid); } catch {}
   }
   try { child.kill('SIGKILL'); } catch {}
 }
+const sleepMs = ms => new Promise(r => setTimeout(r, ms));
 
 // 子进程超时的杀树交给插件的 killTree（§6.2）；单测注入的 runImpl 照旧收到 kill，自己决定理不理
 function withKiller(runImpl, plugin) {
@@ -305,7 +311,8 @@ function pythonLineText(line) {
 //   upgrade=false：托管目录里已经有能跑的后端就只自检；没有就装到 ~/.link-brain/py。
 //   upgrade=true：装到 ~/.link-brain/py-<BACKEND_RELEASE.version>/，自检过了才把 config.json 的 backend_dir 指过去；上一版留一份（再早的删）。
 async function ensureBackend(plugin, { onProgress = null, upgrade = false, env = process.env, platform = process.platform, arch = process.arch,
-  home = homeDir({ env }), request = null, runImpl = run, release = BACKEND_RELEASE, uvRelease = null, pythonVersion = PYTHON_VERSION } = {}) {
+  home = homeDir({ env }), request = null, runImpl = run, release = BACKEND_RELEASE, uvRelease = null, pythonVersion = PYTHON_VERSION,
+  waitForLockMs = 60 * 60000, lockPollMs = 5000, sleep = sleepMs } = {}) {
   runImpl = withKiller(runImpl, plugin);
   const stages = {};
   const progress = (stage, patch) => {
@@ -321,16 +328,33 @@ async function ensureBackend(plugin, { onProgress = null, upgrade = false, env =
     const uv = uvExe(home, platform);
     const curDir = managedDir(home);
     const targetDir = upgrade ? path.join(home, `${MANAGED_DIRNAME}-${release.version}`) : curDir;
-    const haveBackend = fs.existsSync(venvBackend(curDir, platform));
+    let haveBackend = fs.existsSync(venvBackend(curDir, platform));
+    const relocate = async () => { if (plugin && typeof plugin.locateCollection === 'function') { try { await plugin.locateCollection(); } catch (e) { console.error('[lb] 后端位置没刷新', e); } } };
 
-    // 已经装好、不是升级：只自检
-    if (!upgrade && haveBackend) {
+    // 已经装好、不是升级：只自检。
+    // 1105（GPT 审查 A1 / A2）：自检过了也要重新定位后端——另一个窗口装好的、或上一次自检暂时没过的，这个窗口 currentBackend() 的
+    // 缓存才会从 missing 变过来；自检没过不再只报同一句：把坏掉的那份（只限 ~/.link-brain 下 py* 目录）删了接着往下重装。
+    // 返回 {ok:true, …} = 装好了；返回 null = 已删掉、往下重装；其余 = 失败结果
+    const checkExisting = async () => {
       for (const [st] of STAGES.slice(0, 4)) progress(st, { state: 'skipped', text: '已经有了' });
       progress('check', { text: '正在自检…' });
       const c = await selfCheck(curDir, { platform, runImpl, env: uvEnvironment });
-      if (!c.ok) return bad('check', c);
-      progress('check', { state: 'ok', text: c.version || '能跑' });
-      return { ok: true, code: '', message: '后端已经装好' + (c.version ? `（${c.version}）` : ''), dir: curDir, python: c.python, exe: c.exe, stages };
+      if (c.ok) {
+        progress('check', { state: 'ok', text: c.version || '能跑' });
+        await relocate();
+        return { ok: true, code: '', message: '后端已经装好' + (c.version ? `（${c.version}）` : ''), dir: curDir, python: c.python, exe: c.exe, stages };
+      }
+      if (!insideManaged(home, curDir)) return bad('check', c);   // 用户自己指的目录（config.json backend_dir）：不替他删
+      progress('check', { state: 'failed', text: '已有的后端跑不起来，删掉重装：' + c.message });
+      try { fs.rmSync(curDir, { recursive: true, force: true }); }
+      catch (e) { return bad('check', fail('PERMANENT.BAD_PACKAGE', '坏掉的后端目录删不掉，没法重装（' + e.message + '）：关掉占着它的程序再点一次，或手动删除 ' + curDir)); }
+      for (const [st] of STAGES.slice(0, 4)) progress(st, { state: 'running', text: '' });
+      haveBackend = false;
+      return null;
+    };
+    if (!upgrade && haveBackend) {
+      const r = await checkExisting();
+      if (r) return r;
     }
     if (!release.wheelSha256 || !release.lockSha256) {
       progress('install', { state: 'failed', text: '后端发布包还没发布' });
@@ -338,8 +362,18 @@ async function ensureBackend(plugin, { onProgress = null, upgrade = false, env =
     }
     lock = takeInstallLock(home);
     if (!lock.ok) {
-      progress('uv', { state: 'failed', text: '另一个窗口正在装' });
-      return { ...fail('TRANSIENT.BUSY', '另一个 Obsidian 窗口正在装后端（共用同一份），等它装完这里会自己认到；过几分钟再点一次也行'), stages };
+      // 1105（GPT 审查 A2）：另一个 Obsidian 窗口正在装（共用 ~/.link-brain/py）——等它装完（最多 waitForLockMs），装好了这边只自检、重新定位，不再各装各的
+      progress('uv', { text: '另一个 Obsidian 窗口正在装后端（共用同一份），等它装完…' });
+      const until = Date.now() + waitForLockMs;
+      while (!lock.ok && Date.now() < until) { await sleep(lockPollMs); lock = takeInstallLock(home); }
+      if (!lock.ok) {
+        progress('uv', { state: 'failed', text: '另一个窗口正在装' });
+        return { ...fail('TRANSIENT.BUSY', '另一个 Obsidian 窗口正在装后端（共用同一份），等它装完这里会自己认到；过几分钟再点一次也行'), stages };
+      }
+      if (!upgrade && fs.existsSync(venvBackend(curDir, platform))) {
+        const r = await checkExisting();
+        if (r) return r;
+      }
     }
 
     // ① uv

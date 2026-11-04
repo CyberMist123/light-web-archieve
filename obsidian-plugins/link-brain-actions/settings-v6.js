@@ -140,7 +140,7 @@ module.exports = function (obsidian, plugin) {
   const installing = () => {
     try { if (plugin.backendInstalling?.()) return true; const run = home()?.state?.().run; return !!(run && run.state === 'running' && run.current === 'install'); } catch { return false; }
   };
-  const whenIdle = async () => { for (let i = 0; i < 400 && installing(); i++) await new Promise(r => setTimeout(r, 3000)); };
+  const whenIdle = async () => { for (let i = 0; i < 2400 && installing(); i++) await new Promise(r => setTimeout(r, 3000)); };   // 最多等 2 小时（慢机装 OCR 可能超过 20 分钟）
   const loadUsage = (force = false) => {
     if (force) delete cache.usage;
     return cached('usage', 60000, async () => {
@@ -936,7 +936,8 @@ module.exports = function (obsidian, plugin) {
   // 和后端 providers.gate 同一规则：选过（列表）+ 对齐过（aiSynced）+ 没勾 = 关
   const gated = comp => { const su = S().setup || {}, sel = selectedOf(); return !!(sel && su.aiSynced && !sel.includes(comp)); };
   const planOn = id => { const h = home(); if (h && h.state && h.state().plan) return h.isOn(id); const sel = selectedOf(); return sel ? sel.includes(id) : null; };
-  const asrValue = () => { const m = (S().asrAI || {}).mode; return m === 'http' ? 'http' : m === 'capswriter' || m === 'media' ? 'local' : 'off'; };
+  // 1105（GPT 审查 A3）：asrAI.mode 的默认值是 capswriter，但轻量版没勾「视频说话转文字」——以 setup.selected 为准，没勾就显示关
+  const asrValue = () => { const m = (S().asrAI || {}).mode; return m === 'http' ? 'http' : (m === 'capswriter' || m === 'media') && planOn('asr') !== false ? 'local' : 'off'; };
   const visionValue = () => {
     const ocrOn = planOn('ocr'); const ocr = ocrOn == null ? (S().ocr || {}).mode !== 'off' : ocrOn;
     if (!ocr) return 'off';

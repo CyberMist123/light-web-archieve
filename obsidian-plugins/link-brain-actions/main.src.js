@@ -1863,10 +1863,17 @@ class LinkBrainActions extends Plugin {
     if (platform.id !== 'xhs' || !this.settings.sync?.autoAfterLogin) return;
     const st = await this.readSyncStatus();
     if (st?.last_success) return;
-    // 1103：懒人安装还在跑（它在登录那一步时还没扫，同步跳过了）——等这一轮跑完自动接着同步，不用再点
+    // 1103：懒人安装还在跑（它在登录那一步时还没扫，同步跳过了）——等这一轮跑完自动接着同步，不用再点。
+    // 1105（GPT 审查 B2）：这一轮还没走到「确认登录」那一步（正在建目录 / 装组件）就扫上了——它自己会同步，不另排一轮；
+    // 待办同时记进 data.json（setup.syncAfterRun），没等到跑完就关了 Obsidian，下次启动补跑
     const home = this.homeUI();
     if (this.running === '装好并跑完' || home.resumedRunning?.()) {
+      const run = this.homeState && this.homeState.run;
+      const login = run && run.stages && run.stages.login;
+      const loginPassed = !!(login && login.state && login.state !== 'running');
+      if (!loginPassed) { new Notice('登录好了：懒人安装这一轮接下来就会同步收藏。', 10000); return; }
       this.homeState.syncAfterRun = true;
+      try { (this.settings.setup || (this.settings.setup = {})).syncAfterRun = true; await this.saveSettings(); } catch (e) { console.error('[lb] 「跑完接着同步」没记上', e); }
       new Notice('登录好了：懒人安装这一轮跑完就接着同步收藏。', 10000);
       return;
     }
@@ -3197,7 +3204,8 @@ class LinkBrainSettingTab extends PluginSettingTab {
     const guideAt = () => { if (focus === 'sync-time') { ob.mode = ob.mode || 'custom'; ob.step = 2; } };
     if (ob.force) { guideAt(); v6.renderGuide(pane, this); return; }
     drawPage();
-    if (!ob.guideDone) v6.needsGuide().then(yes => { if (yes && pane.parentNode) { this.disposeStops(); pane.empty(); guideAt(); v6.renderGuide(pane, this); } }).catch(console.error);
+    // 1105（GPT 审查）：异步判完再看一眼 guideDone——判的那几十毫秒里首轮启动检查可能已经把教程记成走过（新库自动安装），别拿旧判断把卡片换成教程
+    if (!ob.guideDone) v6.needsGuide().then(yes => { if (yes && pane.parentNode && !this.plugin.settings.onboarding?.guideDone) { this.disposeStops(); pane.empty(); guideAt(); v6.renderGuide(pane, this); } }).catch(console.error);
     // 「打开设置」带了落点：滚到能改的那个控件上、闪一下（收着的折叠一层层打开，懒画的那块就画出来）
     if (focus && focus !== 'g-account') setTimeout(() => { if (pane.parentNode && pane.querySelector('.lb-group')) v6.focusSection(this, focus, { quiet: true }); }, 50);
   }

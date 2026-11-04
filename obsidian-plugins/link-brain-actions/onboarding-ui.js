@@ -134,6 +134,8 @@ module.exports = function (obsidian, plugin) {
           actions: [{ label: '看进度', run: () => plugin.openSetupPage?.() }] });
         const got = await installBackend({ quiet: true });
         if (!got || !got.ok || plugin.currentBackend().mode === 'missing') {
+          // 1105（GPT 审查 U2）：记下「启动检查停在这」——用户之后手点「一键装好」装好了，home-ui installBackend 接着把启动检查走完
+          try { plugin.homeUI().state().startupPending = true; } catch {}
           noticeWithButton(plugin.backendMissingText() + (got && got.message ? '（自动安装没做成：' + got.message + '）' : ''), '复制安装命令', () => copy(BACKEND_INSTALL), 30000);
           return 'backend-missing';
         }

@@ -397,6 +397,17 @@ def ensure_reader(*, wait: float = 40):
     log = home() / 'reader.log'
     age = last_spawn_age()
     if age is not None and age < SPAWN_GAP_S:
+        # 1105（GPT 审查 B1）：几分钟前刚拉起、还在准备（第一次要下载内置浏览器）——明确要长等的调用（登录）就在这里等它应答，
+        # 不再立刻报「没应答」让人再点一次；后台的短等调用照旧立刻报
+        if wait > 40:
+            deadline = time.monotonic() + wait
+            while time.monotonic() < deadline:
+                time.sleep(1)
+                try:
+                    return api('GET', '/api/v1/login/session', timeout=3)
+                except ReaderError as exc:
+                    if exc.code != 'DISCONNECTED':
+                        raise
         raise ReaderError('DISCONNECTED', f'读取服务 {age / 60:.0f} 分钟前刚拉起过、还没应答；'
                           f'{(SPAWN_GAP_S - age) / 60:.0f} 分钟后再试拉起', '日志：' + str(log))
     try:
@@ -966,10 +977,26 @@ def _after_login(s: dict) -> dict:
     return done
 
 
+FIRST_LAUNCH_WAIT_S = float(os.environ.get('LWA_READER_FIRST_LAUNCH_WAIT_S') or 300)
+
+
+def first_launch() -> bool:
+    """读取服务在这台电脑上还没起过（浏览器目录还不存在 = 内置浏览器还没下载）。"""
+    try:
+        return not profile_dir().is_dir()
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def login_wait_s() -> float:
+    """点「登录」时等读取服务多久：第一次要先下载内置浏览器（约 150 MB）再启动，40 秒远远不够（GPT 审查 B1）；之后照旧 40 秒。"""
+    return FIRST_LAUNCH_WAIT_S if first_launch() else 40.0
+
+
 def _check_login_hold() -> None:
     hold = _hold_file()
     if not hold or hold.get('code') == 'NOT_LOGGED_IN':
-        hold = hold_from_session(ensure_reader())
+        hold = hold_from_session(ensure_reader(wait=login_wait_s()))
     if hold and hold.get('code') != 'NOT_LOGGED_IN':
         raise ReaderError('RISK_HOLD', '账号处于安全暂停中；先处理风险，不重复扫码或切换账号')
 

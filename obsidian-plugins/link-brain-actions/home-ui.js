@@ -48,7 +48,8 @@ function runFromState(state, alive) {
   const count = Object.keys(STAGE_LABEL).length;
   state.stages.forEach((s, i) => { if (s && s.id) run.stages[s.id] = { label: s.label || s.id, index: i + 1, count, state: s.state || 'ok', text: s.text || '' }; });
   const lastLabel = state.stages.length ? (state.stages[state.stages.length - 1].label || '') : '';
-  if (state.current) { run.current = state.current; run.stages[state.current] = { label: STAGE_LABEL[state.current] || state.current, index: Object.keys(run.stages).length + 1, count, state: 'running', text: '' }; }
+  // 1105：正在做的那一步带上磁盘里的 detail（装哪一项 / 等限频），续画不丢
+  if (state.current) { run.current = state.current; run.stages[state.current] = { label: STAGE_LABEL[state.current] || state.current, index: Object.keys(run.stages).length + 1, count, state: 'running', text: String(state.detail || '') }; }
   if (!state.running && state.result && typeof state.result === 'object') { run.state = 'done'; run.result = state.result; return run; }
   if (state.running && alive) return run;
   const stopped = state.current ? (STAGE_LABEL[state.current] || state.current) : lastLabel;
@@ -318,9 +319,19 @@ module.exports = function homeUI(obsidian, plugin) {
       plugin.notify(res.message || (res.ok ? '都跑完了' : '没跑完'), { kind: res.ok ? 'ok' : kind ? 'warn' : 'error', ms: kind && !res.ok ? 0 : undefined, actions });
     }
     loadPlan(true).catch(() => {});
-    // 1103：这一轮跑的时候才扫了码（同步那步跳过了）→ 接着再跑一轮，这次会同步
-    if (st.syncAfterRun) { st.syncAfterRun = false; setTimeout(() => runAll({ quiet }).catch(e => console.error('[lb] 登录后接着同步没起来', e)), 1500); }
+    // 1103：这一轮跑的时候才扫了码（同步那步跳过了）→ 接着再跑一轮，这次会同步。
+    // 1105（GPT 审查 B2）：这一轮自己已经同步了就不再多跑一轮；待办记在 data.json（setup.syncAfterRun），关 Obsidian 也不丢
+    if (await takeSyncAfterRun(res)) setTimeout(() => runAll({ quiet }).catch(e => console.error('[lb] 登录后接着同步没起来', e)), 1500);
     return res;
+  }
+  // 「扫码后接着同步」的待办：内存一份 + data.json 一份。拿走它：有待办返回 true（结果里已经同步过的除外），同时清掉两份
+  async function takeSyncAfterRun(res) {
+    const st = S();
+    const had = !!(st.syncAfterRun || setup().syncAfterRun);
+    if (!had) return false;
+    st.syncAfterRun = false; delete setup().syncAfterRun;
+    await save();
+    return !(res && res.synced);
   }
   const resumedRunning = () => { const r = S().run; return !!(r && r.resumed && r.state === 'running'); };
   // —— 1102：Obsidian 关掉时安装没停（onunload 不杀子进程），进度在 _archive/setup-run.json ——
@@ -377,7 +388,7 @@ module.exports = function homeUI(obsidian, plugin) {
       plugin.taskChanged?.();   // 1103：状态栏也显示接上的这一轮
       if (next.state === 'done') {
         stop();
-        if (st.syncAfterRun) { st.syncAfterRun = false; setTimeout(() => runAll().catch(e => console.error('[lb] 登录后接着同步没起来', e)), 1500); }
+        if (await takeSyncAfterRun(next.result)) setTimeout(() => runAll().catch(e => console.error('[lb] 登录后接着同步没起来', e)), 1500);
         const res = next.result;
         plugin.notify(res.message || (res.ok ? '都跑完了' : '没跑完'), { kind: res.ok ? 'ok' : res.interrupted ? 'warn' : 'error',
           actions: res.interrupted ? [{ label: '再跑一次', run: () => runAll() }] : null });
@@ -418,7 +429,17 @@ module.exports = function homeUI(obsidian, plugin) {
     repaint();
     if (!quiet) plugin.notify(res.message || (res.ok ? '后端装好了' : '后端没装上'), { kind: res.ok ? 'ok' : 'error', ms: res.ok ? 6000 : 12000,
       actions: res.ok ? null : [{ label: '打开设置', run: () => plugin.openSetupPage?.() }] });
-    if (res.ok) { st.plan = null; st.planError = null; loadPlan(true).catch(() => {}); if (st.asrPending) installAsr(); }
+    if (res.ok) {
+      st.plan = null; st.planError = null; loadPlan(true).catch(() => {});
+      if (st.asrPending || setup().asrPending) installAsr();
+      // 1105（GPT 审查 U2）：启动时自动装没成（onboarding-ui startup 记下 startupPending）、用户手点「一键装好」装好了——
+      // 接着走启动检查（首次自动跑），不用再找别的按钮
+      if (!upgrade && st.startupPending) {
+        st.startupPending = false;
+        // quiet = 启动检查自己在装（它接着往下走，不用再叫它）；手点的才补调
+        if (!quiet && typeof plugin.startupChecks === 'function') Promise.resolve(plugin.startupChecks()).catch(e => console.error('[lb] 装好后端后的启动检查没做完', e));
+      }
+    }
     return res;
   }
   const backendMissing = () => { try { return plugin.currentBackend?.().mode === 'missing'; } catch { return false; } };
@@ -429,7 +450,13 @@ module.exports = function homeUI(obsidian, plugin) {
     // 1102：启动时接上关 Obsidian 前没跑完的那一轮。1103：先等它判定完——还在后台跑就不再起新的一轮
     try { await resumeRun(); } catch (e) { console.error('[lb] 上次的安装进度没读到', e); }
     if (resumedRunning()) return 'resumed';
-    if (s.firstRunAt) return 'done-before';
+    // 1105（GPT 审查 A4）：上次勾了「视频说话转文字」还没装成（后端没好 / 关了 Obsidian）——接着装
+    if (s.asrPending && !(S().asrRun && S().asrRun.state === 'running')) installAsr();
+    if (s.firstRunAt) {
+      // 1105（GPT 审查 B2）：上次扫码后排着「跑完接着同步」、没等到就关了 Obsidian——现在没在跑就补上这一轮
+      if (s.syncAfterRun && !plugin.running) { delete s.syncAfterRun; await save(); runAll().catch(e => console.error('[lb] 登录后接着同步没起来', e)); return 'sync-after-login'; }
+      return 'done-before';
+    }
     s.firstRunAt = new Date().toISOString();
     let fresh = true;
     try { fresh = !(await plugin.app.vault.adapter.exists(plugin.lbPath('_archive/catalog-data.json'))); } catch { fresh = true; }
@@ -672,7 +699,13 @@ module.exports = function homeUI(obsidian, plugin) {
     const paintSync = async () => {
       try {
         const line = plugin.syncProgressText ? plugin.syncProgressText(await plugin.readSyncStatus()) : '';
-        if (line !== S().syncLine) { S().syncLine = line; if (alive) paintRun(); }
+        if (line !== S().syncLine) {
+          S().syncLine = line;
+          // 1105（GPT 审查 C）：懒人安装正停在同步那一步时，状态栏也用同一句篇数（以前只有阶段名）
+          const run = S().run;
+          if (line && run && run.state === 'running' && run.current === 'sync') { plugin.runningProgress = line; plugin.taskChanged?.(); }
+          if (alive) paintRun();
+        }
       } catch {}
     };
     const vault = plugin.app.vault;
@@ -757,11 +790,21 @@ module.exports = function homeUI(obsidian, plugin) {
     if (!cs.some(x => x.id === id)) throw new Error('功能清单里没有「' + id + '」');
     if (new Set(effective()).has(id) === !!v) return;
     const snap = snapRuntime();
+    const hadAsr = (setup().selected || []).includes('asr');
     setup().selected = nextSelection(effective(), id, v, cs);
     setup().aiSynced = true;
     try { await applyRuntime(new Set(setup().selected)); await plugin.saveSettings(); }
     catch (e) { for (const k of RUNTIME_KEYS) plugin.settings[k] = snap[k]; throw e; }
     finally { repaint(); }
+    afterAsrChoice(hadAsr);
+  }
+  // 1105（GPT 审查 A3）：语音转文字（约 2 GB）不进 setup run 的安装步——不管从哪个入口勾上（懒人卡片 setChoice、设置④ setFeature、
+  // 教程「推荐设置」applyPreset），勾上且没装就接同一个后台下载；取消就撤掉待办
+  function afterAsrChoice(hadAsr) {
+    const st = S();
+    const has = (setup().selected || []).includes('asr');
+    if (has && !hadAsr && !asrReady()) installAsr();
+    else if (!has && hadAsr) { st.asrPending = false; if (setup().asrPending) { delete setup().asrPending; save(); } }
   }
   // 「一键推荐」：一次换成推荐那一组（没有能用的 key 就先不勾要 key 的）
   async function applyPreset(name = 'recommended') {
@@ -769,10 +812,12 @@ module.exports = function homeUI(obsidian, plugin) {
     const cs = comps();
     const want = ((S().plan && S().plan.presets && S().plan.presets[name]) || LIGHT).filter(id => !AI_CAP[id] || aiReady(id));
     const snap = snapRuntime();
+    const hadAsr = (setup().selected || []).includes('asr');
     setup().selected = withDeps(want, cs);
     try { await applyRuntime(new Set(setup().selected)); await plugin.saveSettings(); }
     catch (e) { for (const k of RUNTIME_KEYS) plugin.settings[k] = snap[k]; throw e; }
     finally { repaint(); }
+    afterAsrChoice(hadAsr);
   }
   const isOn = id => new Set(effective()).has(id);
 
@@ -791,16 +836,20 @@ module.exports = function homeUI(obsidian, plugin) {
     const ps = plugin.settings;
     if (id === 'ocr' && ps.ocr) ps.ocr.mode = on ? (ps.ocr.mode && ps.ocr.mode !== 'off' ? ps.ocr.mode : 'local') : 'off';
     if (id === 'asr' && ps.asrAI) { if (!on && ps.asrAI.mode === 'capswriter') ps.asrAI.mode = 'off'; if (on && asrReady()) ps.asrAI.mode = 'capswriter'; }
+    const hadPending = !!s.asrPending;
+    if (id === 'asr' && !on) { S().asrPending = false; delete s.asrPending; }   // 1105（GPT 审查 A4）：取消勾选 = 撤掉「装好后端再下」的待办
     try { await plugin.saveSettings(); }
-    catch (e) { for (const k of RUNTIME_KEYS) ps[k] = snap[k]; if (before) s.selected = before; else delete s.selected; throw e; }
+    catch (e) { for (const k of RUNTIME_KEYS) ps[k] = snap[k]; if (before) s.selected = before; else delete s.selected; if (hadPending) s.asrPending = true; throw e; }
     repaint();
     // 视频说话转文字（约 2 GB）不进自动安装：勾上（存成功之后）且还没装 → 后台单独下载，不占「正在跑」、不挡别的
     if (id === 'asr' && on && !asrReady()) installAsr();
   }
-  // 后端还没装好时先记着，装好后再下（installBackend 成功时接上）
+  // 后端还没装好时先记着，装好后再下（installBackend 成功时接上）。
+  // 1105（GPT 审查 A4）：待办也记进 data.json（setup.asrPending）——关了 Obsidian 再开照样接着装（firstRun 里）；装成或永久失败才清
   function installAsr() {
     const st = S();
     if (st.asrRun && st.asrRun.state === 'running') return st.asrRun.promise;
+    if (!setup().asrPending) { setup().asrPending = true; save(); }
     if (backendMissing()) { st.asrPending = true; repaint(); return Promise.resolve(null); }
     st.asrPending = false;
     st.asrRun = { state: 'running', ev: null, result: null };
@@ -816,8 +865,15 @@ module.exports = function homeUI(obsidian, plugin) {
     }).then(r => {
       const res = st.asrRun.result || (r.json && r.json.type === 'result' ? r.json : { ok: false, message: '视频说话转文字没装上，详情见日志' });
       st.asrRun.result = res; st.asrRun.state = 'done';
-      // Python 已经把补丁写进 data.json；插件内存里也合一份，免得下次保存把它盖掉
-      if (res.settings_patch) mergeInto(plugin.settings, res.settings_patch);
+      // Python 已经把补丁写进 data.json；插件内存里也合一份，免得下次保存把它盖掉。
+      // 1105（GPT 审查 B5）：下载期间用户取消了勾选——补丁里的 asrAI.mode=capswriter 不合（Python 是在启动验证前看的「还勾着」），路径 / 端口照收
+      if (res.settings_patch) {
+        const patch = JSON.parse(JSON.stringify(res.settings_patch));
+        if (!choiceOn('asr') && patch.asrAI && typeof patch.asrAI === 'object') delete patch.asrAI.mode;
+        mergeInto(plugin.settings, patch);
+      }
+      if (res.ok || !/^TRANSIENT/.test(String(res.code || ''))) delete setup().asrPending;   // 网络类失败留着待办，下次启动再试
+      save();
       plugin.notify(res.ok ? '视频说话转文字装好了' : (res.message || '视频说话转文字没装上'), { kind: res.ok ? 'ok' : 'error' });
       loadPlan(true).catch(() => {});
       repaint();

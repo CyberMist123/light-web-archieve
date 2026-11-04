@@ -385,7 +385,8 @@ async function inventory(p) {
   tab = openPage(env.p, 'ai'); root = tab.containerEl; await settle();
   const A = n => rowNamed(group(root, 'g-advanced'), n);
   const val = n => A(n).querySelector('select').value;
-  assert.deepEqual([val('语音转文字'), val('识图'), val('问答模型'), val('概要与标签')], ['local', 'ai', '文本 AI', 'inherit']);
+  // 1105（GPT 审查 A3）：asrAI.mode 的默认值是 capswriter，但 setup.selected 里没勾 asr → 显示「关闭」（以选择为准，和懒人卡片一致）
+  assert.deepEqual([val('语音转文字'), val('识图'), val('问答模型'), val('概要与标签')], ['off', 'ai', '文本 AI', 'inherit']);
   await pick(A('语音转文字'), 'off');
   assert.equal(env.p.settings.asrAI.mode, 'off'); assert.ok(!env.p.settings.setup.selected.includes('asr'));
   await pick(A('语音转文字'), 'local');
@@ -462,7 +463,8 @@ async function inventory(p) {
   assert.equal(now('按意思搜'), '现在关着：照样能按关键词搜（不花钱）');
   // 识别细项：按 CapsLock 说话只在「本机」时能用；精细识图模型改的是真正起作用的那一个
   tab.hide();
-  env = makePlugin({ visionAI: { mode: 'http', model: 'gemini-3.5-flash', refineModel: 'old-unused', refine: { endpoint: 'https://ws-x.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions', model: 'qwen3.8-max' } } });
+  // 1105：「语音转文字是本机」= 勾了 asr（光是 asrAI.mode 的默认值 capswriter 不算，见上面 ④ 那条）
+  env = makePlugin({ setup: { selected: ['core', 'reader', 'ocr', 'asr'] }, visionAI: { mode: 'http', model: 'gemini-3.5-flash', refineModel: 'old-unused', refine: { endpoint: 'https://ws-x.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions', model: 'qwen3.8-max' } } });
   tab = openPage(env.p); root = tab.containerEl; await settle();
   await openMore(root, 'ai-more');
   const refine = rowNamed(root, '精细识图模型').querySelector('input');

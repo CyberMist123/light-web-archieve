@@ -92,6 +92,7 @@ const listen = () => new Promise(r => server.listen(0, '127.0.0.1', () => r(`htt
   const uvRelease = { version: '0.13.6', asset: { name: 'uv-fake.tar.gz', sha256: sha(files.uv), url: base + '/files/uv' } };
   const calls = [];
   let failAt = null;   // 'python' | 'venv' | 'pip' | 'check'：让某一步失败
+  let brokenRounds = 0, checkRound = 0;   // 1105：让前 N 轮自检失败（checkRound 每次 `link-brain version` 加一）
   const touch = (f, body = '') => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, body); };
   const runImpl = async (exe, args, opts = {}) => {
     calls.push([path.basename(exe), ...args]);
@@ -117,8 +118,11 @@ const listen = () => new Promise(r => server.listen(0, '127.0.0.1', () => r(`htt
         return { code: 0, out: '', err: '' };
       }
     }
-    if (/^link-brain(\.exe)?$/.test(name)) return failAt === 'check' ? { code: -1, out: '', err: 'spawn ENOENT' } : { code: 0, out: 'link-brain 0.2.0\n', err: '' };
-    if (/^python/.test(name)) return failAt === 'check' ? { code: 1, out: '', err: 'ModuleNotFoundError: link_brain' } : { code: 0, out: 'usage', err: '' };
+    // brokenRounds：前几轮自检（version + python --help）都失败（1105：已有后端坏了 → 删掉重装）
+    if (/^link-brain(\.exe)?$/.test(name) && args[0] === 'version') checkRound++;
+    const broken = failAt === 'check' || checkRound <= brokenRounds;
+    if (/^link-brain(\.exe)?$/.test(name)) return broken ? { code: -1, out: '', err: 'spawn ENOENT' } : { code: 0, out: 'link-brain 0.2.0\n', err: '' };
+    if (/^python/.test(name)) return broken ? { code: 1, out: '', err: 'ModuleNotFoundError: link_brain' } : { code: 0, out: 'usage', err: '' };
     throw new Error('意外的子进程 ' + exe + ' ' + args.join(' '));
   };
   const opts = { env: { ...process.env, LINK_BRAIN_HOME: home }, home, release, uvRelease, runImpl, platform: P };
@@ -193,17 +197,48 @@ const listen = () => new Promise(r => server.listen(0, '127.0.0.1', () => r(`htt
     fs.mkdirSync(path.join(busyHome, 'locks'), { recursive: true });
     fs.writeFileSync(path.join(busyHome, 'locks', 'backend-install.lock'), JSON.stringify({ pid: process.ppid, started: Date.now() }));
     calls.length = 0;
-    const busy = await B.ensureBackend(plugin, { ...opts, home: busyHome, env: { ...process.env, LINK_BRAIN_HOME: busyHome } });
+    const busy = await B.ensureBackend(plugin, { ...opts, home: busyHome, env: { ...process.env, LINK_BRAIN_HOME: busyHome }, waitForLockMs: 0 });
     assert.equal(busy.ok, false); assert.equal(busy.code, 'TRANSIENT.BUSY'); assert.match(busy.message, /另一个 Obsidian 窗口正在装后端/);
     assert.equal(calls.length, 0, '别的窗口在装就不下载、不起进程');
+    // 1105（GPT 审查 A2）：等另一个窗口装完——锁一放开就接着（对方装好了就只自检 + 重新定位；没装好就自己装）
+    const waitHome = path.join(tmp, 'waithome');
+    fs.mkdirSync(path.join(waitHome, 'locks'), { recursive: true });
+    fs.writeFileSync(path.join(waitHome, 'locks', 'backend-install.lock'), JSON.stringify({ pid: process.ppid, started: Date.now() }));
+    setTimeout(() => { touch(B.venvBackend(path.join(waitHome, 'py'), P), '#!/bin/sh\n'); fs.unlinkSync(path.join(waitHome, 'locks', 'backend-install.lock')); }, 150);
+    calls.length = 0; located.length = 0;
+    const waited = await B.ensureBackend(plugin, { ...opts, home: waitHome, env: { ...process.env, LINK_BRAIN_HOME: waitHome }, waitForLockMs: 5000, lockPollMs: 30 });
+    assert.equal(waited.ok, true, JSON.stringify(waited)); assert.match(waited.message, /后端已经装好/);
+    assert.ok(!calls.some(c => c[1] === 'pip'), '对方装好了：这边不再装');
+    assert.equal(located.length, 1, '认到对方装好的后端：重新定位（currentBackend 的 missing 缓存才会变）');
   }
-  // 1104（审查 3）：超时整棵结束，再收尾。1105：杀树经插件的 killTree（§6.2 禁止自己 taskkill /T），没有插件就只杀直接子进程
+  // 1105（GPT 审查 A1 / A2）：已有后端——自检过了也重新定位；自检没过不再只报同一句，删掉坏的那份重装
+  {
+    const haveHome = path.join(tmp, 'havehome');
+    touch(B.venvBackend(path.join(haveHome, 'py'), P), '#!/bin/sh\n');
+    calls.length = 0; located.length = 0;
+    const ok = await B.ensureBackend(plugin, { ...opts, home: haveHome, env: { ...process.env, LINK_BRAIN_HOME: haveHome } });
+    assert.equal(ok.ok, true); assert.match(ok.message, /后端已经装好/); assert.equal(located.length, 1, '只自检也重新定位');
+    const brokenHome = path.join(tmp, 'brokenhome');
+    touch(B.venvBackend(path.join(brokenHome, 'py'), P), '#!/bin/sh\n');
+    touch(path.join(brokenHome, 'py', 'leftover.txt'), 'x');
+    checkRound = 0; brokenRounds = 1; calls.length = 0; located.length = 0;
+    const pr = [];
+    const fixed = await B.ensureBackend(plugin, { ...opts, home: brokenHome, env: { ...process.env, LINK_BRAIN_HOME: brokenHome }, onProgress: e => pr.push({ ...e }) });
+    brokenRounds = 0;
+    assert.equal(fixed.ok, true, JSON.stringify(fixed)); assert.match(fixed.message, /后端装好了/);
+    assert.ok(calls.some(c => c[1] === 'pip'), '坏掉的后端：重装');
+    assert.ok(!fs.existsSync(path.join(brokenHome, 'py', 'leftover.txt')), '坏的那份先删干净');
+    assert.ok(pr.some(e => e.stage === 'check' && e.state === 'failed' && /删掉重装/.test(e.text)), '进度里说清是删掉重装');
+    assert.equal(pr.filter(e => e.stage === 'check').at(-1).state, 'ok');
+    assert.equal(located.length, 1);
+  }
+  // 1104（审查 3）：超时整棵结束，再收尾。1105：杀树经插件的 killTree（§6.2 禁止自己 taskkill /T）并**等它做完**再杀直接子进程；没有插件就只杀直接子进程
   {
     const seen = [];
-    B.killTree({ pid: 42, kill: s => seen.push('kill ' + s) }, { kill: pid => { seen.push('tree ' + pid); } });
-    assert.deepEqual(seen, ['tree 42', 'kill SIGKILL']);
+    await B.killTree({ pid: 42, kill: s => seen.push('kill ' + s) }, { kill: async pid => { await new Promise(r => setTimeout(r, 20)); seen.push('tree ' + pid); } });
+    assert.deepEqual(seen, ['tree 42', 'kill SIGKILL'], '先等插件杀树做完（父进程还在，进程表认得出后代），再杀直接子进程');
     seen.length = 0;
-    B.killTree({ pid: 42, kill: s => seen.push('kill ' + s) });
+    await B.killTree({ pid: 42, kill: s => seen.push('kill ' + s) });
     assert.deepEqual(seen, ['kill SIGKILL'], '没有插件：只杀直接子进程');
     // ensureBackend 把 plugin.killTree 接到每次 runImpl 的 kill 上
     const got = [];

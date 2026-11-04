@@ -498,7 +498,8 @@ def _install_ocr(emit: Emit | None) -> dict[str, Any]:
         if len(models) != 2:
             raise SetupError("SKIPPED.NOT_CONFIGURED", f"rapidocr 的模型清单里找不到 PP-OCRv6 {tier} 档地址：在设置里改用 small 档或手动下模型")
         target = Path(model_dir) if model_dir else storage.link_brain_home() / "models" / "rapidocr"
-        with storage.file_lock("setup-ocr", wait_s=0, owner="下载 OCR 模型"):
+        # 1105（GPT 审查 B3）：两个库同时首次装 OCR——后到的等前者下完（最多 15 分钟）再复查，不再直接报这一轮失败
+        with storage.file_lock("setup-ocr", wait_s=15 * 60, owner="下载 OCR 模型"):
             for m in models:
                 dest = target / m["name"]
                 fetch.fetch_verified(

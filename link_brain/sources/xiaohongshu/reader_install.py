@@ -146,6 +146,28 @@ def install(url: str | None = None, sha256: str | None = None, *, emit: Emit | N
             raise InstallError("SKIPPED.NOT_CONFIGURED", "还没有读取组件的发布地址：用 --url 给下载地址")
         if not _is_sha(want):
             raise InstallError("SKIPPED.NOT_CONFIGURED", "要给发布包的 sha256（64 位十六进制），没有校验和不安装")
+        # 1105（GPT 审查 B3）：两个库共用 ~/.link-brain/bin 和 downloads——同时首次安装会抢同一个 .part / 改名 / 解压。
+        # 跨库一把锁：后到的等前者装完（最多 15 分钟）；等到了、而且等之前还没有读取组件、现在有了 = 前者刚装好，直接复用
+        from ... import storage
+        from . import accounts
+        had = bool(accounts.reader_exe())
+        try:
+            with storage.file_lock("setup-reader", wait_s=INSTALL_LOCK_WAIT_S, owner="安装读取组件"):
+                if not had and accounts.reader_exe():
+                    return {"ok": True, "code": "", "message": "读取组件刚被另一个库装好，直接用", **base, "installed": []}
+                return _install_locked(url, want, bin_dir, base, fetch, emit)
+        except storage.LockBusy as exc:
+            raise InstallError("TRANSIENT.BUSY", f"另一个库正在安装读取组件（等了 {INSTALL_LOCK_WAIT_S // 60} 分钟还没好）：稍后再点一次") from exc
+    except InstallError as exc:
+        return {"ok": False, "code": exc.code, "message": exc.message, **base}
+
+
+INSTALL_LOCK_WAIT_S = 15 * 60
+
+
+def _install_locked(url: str, want: str, bin_dir: Path, base: dict[str, Any], fetch, emit: Emit | None) -> dict[str, Any]:
+    from ...setup.common import mb, progress
+    try:
         downloads = _home() / "downloads"
         name = PurePosixPath(unquote(urlsplit(url).path)).name or "reader-package"
         pkg = downloads / name
