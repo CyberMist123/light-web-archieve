@@ -577,6 +577,7 @@ def add_parser(sub) -> None:
     c.add_argument("--folder", default="", help="放进哪个文件夹（文件夹的标签）")
     c.add_argument("--topic", action="store_true", help="这一页本身是个文件夹（大类）")
     c.add_argument("--prompts", action="store_true", help="放几个可删的写作提示")
+    c.add_argument("--tag", action="append", default=None, help="附加标签（可多次；「上级/<id>」= 挂在那一页下面）")
     s = ws.add_parser("save", help="保存一页：stdin 一个 JSON {id, base_hash?, title?, tags?, body?, order?, kind?, note?}")
     s.add_argument("--input", default="-", help="JSON 文件路径，默认 stdin")
     h = ws.add_parser("history", help="一页的版本列表（新→旧）")
@@ -665,7 +666,7 @@ def run(args) -> int:
             page = get_page(args.id)
             dump_json(outcome({"page": page}, ok=True, message=f"《{page['title']}》"))
         elif cmd == "create":
-            res = create_page(args.title, role="topic" if args.topic else "page", folder=args.folder, prompts=args.prompts)
+            res = create_page(args.title, role="topic" if args.topic else "page", folder=args.folder, tags=args.tag, prompts=args.prompts)
             dump_json(outcome(res, ok=True, message=f"已新建《{res['page']['title']}》"))
         elif cmd == "save":
             data = _read_input(args.input)

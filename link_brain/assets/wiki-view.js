@@ -140,6 +140,16 @@ ${LB.siteHeaderCss()}
 .lbw .lbw-tpage{display:block;padding:4px 4px 4px 34px;}
 .lbw .lbw-tpage:hover{background:var(--lb-soft);border-radius:2px;}
 .lbw-tpage.is-current{font-weight:700;}
+.lbw-tsubs{padding-left:16px;}
+.lbw .lbw-tpage.has-sub{display:flex;align-items:center;gap:4px;}
+.lbw-tpage .lbw-tnm{flex:1;min-width:0;}
+.lbw-tpage .lbw-tsw{flex:none;width:12px;margin-left:-16px;color:var(--lb-muted);transform:rotate(-90deg);transition:transform .15s;}
+.lbw-tpage .lbw-tsw.is-open{transform:none;}
+.lbw-tpage .lbw-tsw .lbw-ico{width:12px;height:12px;stroke-width:2;}
+.lbw-tpage .lbw-tadd{flex:none;width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;color:var(--lb-muted);border-radius:2px;opacity:0;}
+.lbw-tpage:hover .lbw-tadd,.lbw-tpage .lbw-tadd:focus{opacity:1;}
+.lbw-tpage .lbw-tadd:hover{color:var(--lb-ink);}
+.lbw-tpage .lbw-tadd .lbw-ico{width:12px;height:12px;}
 .lbw-tpage.is-current::before{content:"";position:absolute;left:20px;top:7px;bottom:7px;width:2px;background:var(--lb-ink);}
 .lbw-trow[draggable=true]{cursor:grab;}
 .lbw-tpage[draggable=true]:hover::after{content:"\\2807";position:absolute;left:5px;top:4px;font:400 13px/1.5 var(--lbw-sans);color:var(--lb-muted);}
@@ -763,11 +773,17 @@ const folderOf = tag => topics().find(p => p.index_tag === tag) || null;
 const foldersOf = p => p._allTags.filter(t => IDX.catTags.has(t)).map(folderOf).filter(Boolean);
 const citedBy = id => { const k = citeKey(id); return [...PAGES.values()].filter(p => p._cites.some(c => citeKey(c) === k)); };
 function pagesIn(t) {
-  const list = (IDX.byTag.get(t.index_tag) || []).filter(p => p.role === 'page');
+  const list = (IDX.byTag.get(t.index_tag) || []).filter(p => p.role === 'page' && !parentOf(p));
   const rank = id => { const k = (t.order || []).indexOf(id); return k < 0 ? 1e6 : k; };
   return list.sort((a, b) => rank(a.id) - rank(b.id) || cmpStr(a.created || '~', b.created || '~') || cmpStr(a.title, b.title));
 }
-const loosePages = () => [...PAGES.values()].filter(p => p.role === 'page' && !foldersOf(p).length).sort(byUpdated);
+// 1106 多级：页面带「上级/<id>」标签 = 挂在那一页下面（目录里缩进一级；上级没了就回到原处）
+const SUB_PFX = '上级/';
+const parentOf = p => { for (const t of (p.tags || [])) if (t.startsWith(SUB_PFX)) { const u = PAGES.get(t.slice(SUB_PFX.length)); if (u && u !== p) return u; } return null; };
+const childrenOf = p => [...PAGES.values()].filter(c => c.role === 'page' && parentOf(c) === p).sort((a, b) => cmpStr(b.title, a.title));
+const isDiary = p => /日记/.test(p.title || '');
+const today = () => { const d = new Date(), z = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`; };
+const loosePages = () => [...PAGES.values()].filter(p => p.role === 'page' && !foldersOf(p).length && !parentOf(p)).sort(byUpdated);
 const savedOf = p => ({ title: p.title, tags: [...(p.tags || [])], body: p.body, order: [...(p.order || [])] });
 const sameState = (a, b) => !!a && !!b && a.title === b.title && a.body === b.body && (a.tags || []).join('\n') === (b.tags || []).join('\n') && (a.order || []).join('\n') === (b.order || []).join('\n');
 
@@ -1203,12 +1219,23 @@ function renderTree() {
   const hitTitle = p => !q || norm(p.title).includes(q);
   const snip = new Map();
   const hit = p => { if (hitTitle(p)) return true; const s = bodyHit(p, q); if (s) snip.set(p.id, s); return !!s; };
-  const pageRow = (p, fid) => {
-    const row = btn({ cls: 'lbw-trow lbw-tpage' + (cur === p ? ' is-current' : ''), attr: cur === p ? { 'aria-current': 'page' } : null, data: { page: p.id, fid: fid || null }, on: { click: () => openFromFind(p) } },
-      markText(p.title, q), snip.get(p.id) ? h('small', { cls: 'lbw-tsnip' }, markText(snip.get(p.id), q)) : null);
-    if (!q && !readOnly) { bindDrag(row, p.id, fid); bindDrop(row, { pid: p.id, fid }); }
+  const pageRow = (p, fid, depth = 0) => {
+    const kids = depth < 6 ? childrenOf(p) : [];
+    const shown = q ? kids.filter(hit) : kids;
+    const subOpen = q ? shown.length > 0 : (PREFS.open && p.id in PREFS.open ? !!PREFS.open[p.id] : (cur === p || (!!cur && parentOf(cur) === p)));
+    let sw = null;
+    if (kids.length) { sw = add(h('span', { cls: 'lbw-tsw' + (subOpen ? ' is-open' : '') }), icon('fold')); sw.addEventListener('click', e => { e.stopPropagation(); setFolderOpen(p.id, !subOpen); }); }
+    let plus = null;
+    if (!readOnly && !q) {
+      plus = add(h('span', { cls: 'lbw-tadd', attr: { role: 'button', tabindex: '0' } }), icon('plus'), sr(isDiary(p) ? '新建今天的日记' : '在这页下面加一页'));
+      const go = e => { e.stopPropagation(); e.preventDefault(); addChild(p); };
+      plus.addEventListener('click', go); plus.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') go(e); });
+    }
+    const row = btn({ cls: 'lbw-trow lbw-tpage' + (sw || plus ? ' has-sub' : '') + (cur === p ? ' is-current' : ''), attr: cur === p ? { 'aria-current': 'page' } : null, data: { page: p.id, fid: fid || null }, on: { click: () => openFromFind(p) } },
+      sw, h('span', { cls: 'lbw-tnm' }, markText(p.title, q), snip.get(p.id) ? h('small', { cls: 'lbw-tsnip' }, markText(snip.get(p.id), q)) : null), plus);
+    if (!q && !readOnly && !depth) { bindDrag(row, p.id, fid); bindDrop(row, { pid: p.id, fid }); }
     // 1101：当前页的小标题挪到右栏「本页」，目录里只列页面
-    return [row];
+    return [row, kids.length && subOpen ? h('div', { cls: 'lbw-tsubs' }, shown.map(c => pageRow(c, null, depth + 1))) : null];
   };
   let any = 0;
   topics().forEach((t, k) => {
@@ -1237,7 +1264,7 @@ function renderTree() {
   if (q && !any) tree.append(h('p', { cls: 'lbw-tnone', text: `标题和正文里都没有「${UI.find}」` }));
   else if (q) tree.append(h('p', { cls: 'lbw-tnone' }, kbd('Enter'), ' 打开第一页'));
   if (!q) {
-    const tags = [...IDX.byTag.entries()].filter(([t]) => !IDX.catTags.has(t)).sort((a, b) => b[1].length - a[1].length);
+    const tags = [...IDX.byTag.entries()].filter(([t]) => !IDX.catTags.has(t) && !t.startsWith(SUB_PFX)).sort((a, b) => b[1].length - a[1].length);
     // 1101：目录底下一块「TAGS 标签」，标签是描边小胶囊
     if (tags.length) tree.append(h('div', { cls: 'lbw-ttags' }, h('div', { cls: 'lbw-mhead' }, h('span', { cls: 'lbw-kick', text: 'TAGS' }), h('span', { cls: 'lbw-zh', text: '标签' })),
       h('div', { cls: 'lbw-tagpills' }, tags.map(([t]) => btn({ cls: UI.view === 'tag' && UI.tag === t ? 'is-on' : '', data: { tag: t }, text: '#' + t, on: { click: () => goTag(t) } })))));
@@ -2961,14 +2988,15 @@ function newPageModal(opts = {}) {
   closePop(); closeModal();
   const cur = current();
   const inherit = cur ? (cur.role === 'topic' ? cur.index_tag : foldersOf(cur)[0]?.index_tag || '') : '';
+  const par = opts.parent || null;
   const tin = h('input', { attr: { type: 'text', name: 'ptitle', placeholder: opts.folder ? '例如：做饭' : '例如：住宿偏好' } });
-  const sel = opts.folder ? null : h('select', { attr: { name: 'cat' } }, h('option', { attr: { value: '' }, text: '先不归类' }),
+  const sel = opts.folder || par ? null : h('select', { attr: { name: 'cat' } }, h('option', { attr: { value: '' }, text: '先不归类' }),
     topics().map(t => { const o = h('option', { attr: { value: t.index_tag }, text: t.title }); if (t.index_tag === inherit) o.setAttribute('selected', ''); return o; }));
   if (sel) sel.value = inherit;
-  const chk = opts.folder ? null : h('input', { attr: { type: 'checkbox', name: 'prompts' } });
+  const chk = opts.folder || par ? null : h('input', { attr: { type: 'checkbox', name: 'prompts' } });
   const ok = h('button', { cls: 'lbw-pill is-solid', text: '创建', attr: { type: 'submit' } });
   const form = h('form', { cls: 'lbw-modal', attr: { autocomplete: 'off' } },
-    h('div', { cls: 'lbw-mh' }, h('span', { cls: 'lbw-kick', text: opts.folder ? 'NEW FOLDER' : 'NEW PAGE' }), h('h3', { text: opts.folder ? '新文件夹' : '新页面' })),
+    h('div', { cls: 'lbw-mh' }, h('span', { cls: 'lbw-kick', text: opts.folder ? 'NEW FOLDER' : 'NEW PAGE' }), h('h3', { text: opts.folder ? '新文件夹' : par ? `《${par.title}》下面的新页` : '新页面' })),
     h('label', null, opts.folder ? '文件夹名' : '标题', tin),
     sel ? h('label', null, '放进哪个文件夹', sel) : null,
     chk ? h('label', { cls: 'lbw-chk' }, chk, ' 放几个可删的写作提示') : null,
@@ -2985,24 +3013,44 @@ function newPageModal(opts = {}) {
     if (exist) { LB.say(`已经有「${title}」了，直接打开`); closeModal(); goPage(exist); return; }
     const args = [title];
     if (opts.folder) args.push('--topic');
+    else if (par) args.push('--tag', SUB_PFX + par.id);
     else { if (sel && sel.value) args.push('--folder', sel.value); if (chk && chk.checked) args.push('--prompts'); }
     busy = true;
     const done = LB.busy(ok, '创建中…');
     try {
       const r = await wcall('create', { args });
       done(); closeModal();
-      const pg = r && r.page;
-      if (!pg || !pg.id) throw new Error('后端没返回新页面');
-      const p = { ...pg, tags: [...(pg.tags || [])], order: [...(pg.order || [])], body: String(pg.body || '') };
-      p._saved = savedOf(p); PAGES.set(p.id, derive(p)); reindex();
-      scheduleIndex();
-      LB.say(r.message || `已新建《${p.title}》`, { kind: 'ok' });
-      goPage(p);
-      if (p.body) openEditor(0); else openEditor(-1, null, true);   // 新文件夹也直接能写（10-31：以前焦点丢了要再点一下）
+      if (par) { PREFS.open = { ...(PREFS.open || {}), [par.id]: true }; saveUi(); }
+      landNew(r);
     } catch (err) { done(); busy = false; LB.say((opts.folder ? '文件夹没建上：' : '页面没建上：') + errText(err), { kind: 'error' }); }
   };
   R.layer.append(bg);
   tin.focus();
+}
+function landNew(r) {
+  const pg = r && r.page;
+  if (!pg || !pg.id) throw new Error('后端没返回新页面');
+  const p = { ...pg, tags: [...(pg.tags || [])], order: [...(pg.order || [])], body: String(pg.body || '') };
+  p._saved = savedOf(p); PAGES.set(p.id, derive(p)); reindex();
+  scheduleIndex();
+  LB.say(r.message || `已新建《${p.title}》`, { kind: 'ok' });
+  goPage(p);
+  if (p.body) openEditor(0); else openEditor(-1, null, true);   // 新文件夹也直接能写（10-31：以前焦点丢了要再点一下）
+}
+// 1106：目录里页面右边的 ＋ = 在这页下面加一页；「日记」直接用今天的日期当标题（今天已经写过 = 打开那篇）
+async function addChild(par) {
+  if (readOnly || !par) return;
+  if (!isDiary(par)) { newPageModal({ parent: par }); return; }
+  const d = today();
+  const mine = childrenOf(par).find(c => c.title === d || c.title.startsWith(d + ' '));
+  if (mine) { goPage(mine); LB.say(`今天的日记已经有了，打开《${mine.title}》`); return; }
+  const title = pageByTitle(d) ? `${d} ${par.title}` : d;
+  if (pageByTitle(title)) { goPage(pageByTitle(title)); return; }
+  try {
+    const r = await wcall('create', { args: [title, '--tag', SUB_PFX + par.id] });
+    PREFS.open = { ...(PREFS.open || {}), [par.id]: true }; saveUi();
+    landNew(r);
+  } catch (err) { LB.say('日记没建上：' + errText(err), { kind: 'error' }); }
 }
 async function deletePage(p) {
   if (readOnly || !p) return;
