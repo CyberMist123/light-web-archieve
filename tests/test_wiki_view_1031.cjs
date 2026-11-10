@@ -208,15 +208,16 @@ const run = async (name, fn) => { try { await fn(); console.log('  ok   ' + name
     const bar = A.q('.lbw-blk.is-editing .lbw-edbar');
     ta.setSelectionRange(2, 4); bar.querySelector('[data-fmt="hl"]').click();
     assert.equal(ta.value, '重要==的话==');
-    ta.setSelectionRange(0, 2); bar.querySelector('[data-color="#e03131"]').click();
-    assert.equal(ta.value, '<span style="color:#e03131">重要</span>==的话==');
+    // 11-10 作者只留 列表 / 待办 | B I U 高亮 ⊘ | 附件
+    assert.deepEqual(bar.querySelectorAll('button').map(b => b.dataset.lv || b.dataset.fmt || (b.dataset.attach ? 'attach' : '?')), ['ul', 'task', 'b', 'i', 'u', 'hl', 'clear', 'attach']);
+    ta.value = '<span style="color:#e03131">**重要**</span><u>的</u>==的话=='; ta.setSelectionRange(ta.value.indexOf('重要'), ta.value.indexOf('重要') + 2);
+    bar.querySelector('[data-fmt="clear"]').click();
+    assert.equal(ta.value, '重要<u>的</u>==的话==', '⊘：选中的字连同包着它的记号（粗 + 色）一起去掉');
     assert.equal(ta.value.slice(ta.selectionStart, ta.selectionEnd), '重要');
-    bar.querySelector('[data-color="#1c7ed6"]').click();
-    assert.equal(ta.value, '<span style="color:#1c7ed6">重要</span>==的话==', '换色不套两层');
-    bar.querySelector('[data-color=""]').click();
-    assert.equal(ta.value, '重要==的话==', '去色');
-    ta.setSelectionRange(0, 0); bar.querySelector('[data-fmt="s"]').click();
-    assert.equal(ta.value, '~~~~重要==的话==', '没选字：放一对记号'); assert.equal(ta.selectionStart, 2);
+    ta.setSelectionRange(0, 0); bar.querySelector('[data-fmt="clear"]').click();
+    assert.equal(ta.value, '重要的的话', '没选字：清这一整段');
+    ta.value = '重要==的话=='; ta.setSelectionRange(0, 0); bar.querySelector('[data-fmt="u"]').click();
+    assert.equal(ta.value, '<u></u>重要==的话==', '没选字：放一对记号'); assert.equal(ta.selectionStart, 3);
     ta.value = '~~划掉~~ <u>下划</u> <span style="color:#2f9e44">绿字</span> **粗** ==亮==';
     key(A, ta, 'Escape'); await tick(20);
     assert.ok(body(V, '住宿偏好.md').includes('~~划掉~~ <u>下划</u> <span style="color:#2f9e44">绿字</span> **粗** ==亮=='), '存的是 Obsidian 认的写法');

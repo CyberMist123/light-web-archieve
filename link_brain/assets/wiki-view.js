@@ -323,14 +323,11 @@ ${LB.siteHeaderCss()}
 .lbw .lbw-edbar button.is-u{text-decoration:underline;text-underline-offset:2px;}
 .lbw .lbw-edbar button.is-s{text-decoration:line-through;}
 .lbw .lbw-edbar button.is-hl span{background:var(--text-highlight-bg,rgba(255,208,0,.4));padding:0 2px;color:var(--lb-ink);}
-.lbw .lbw-edbar button.lbw-cdot{width:20px;padding:0;display:grid;place-items:center;}
-.lbw-cdot i{display:block;width:11px;height:11px;border-radius:50%;}
-.lbw-cdot.is-none i{box-sizing:border-box;border:1px solid var(--lb-muted);background:linear-gradient(135deg,transparent 44%,var(--lb-muted) 44%,var(--lb-muted) 56%,transparent 56%);}
+.lbw .lbw-edbar button.lbw-clr{width:24px;padding:0;display:grid;place-items:center;}
+.lbw-clr i{display:block;width:12px;height:12px;box-sizing:border-box;border:1.3px solid currentColor;border-radius:50%;background:linear-gradient(135deg,transparent 44%,currentColor 44%,currentColor 56%,transparent 56%);}
 /* 宽屏：工具条放到正文右边的空白里，不压上一行的字；中等宽 / 开着右栏 / 手机还在这段右上角 */
 .lbw:not(.is-mid):not(.has-side):not(.has-rail) .lbw-edbar{left:calc(100% + 10px);right:auto;bottom:auto;top:0;flex-direction:column;align-items:flex-start;gap:2px;flex-wrap:nowrap;width:max-content;max-width:none;margin:0;padding:3px 4px;border-radius:14px;}
 .lbw:not(.is-mid):not(.has-side):not(.has-rail) .lbw-edrow{flex-wrap:nowrap;justify-content:flex-start;}
-.lbw-edrow.is-fmt::before{content:'';width:1px;height:10px;margin:0 3px;background:var(--lb-line);}
-.lbw:not(.is-mid):not(.has-side):not(.has-rail) .lbw-edrow.is-fmt::before{display:none;}
 /* 段和段之间：左边空白里悬停出一个 ＋，点了在这段后面插一段 */
 .lbw .lbw-ins{position:absolute;left:-14px;top:3px;width:22px;height:22px;display:grid;place-items:center;border-radius:999px;color:var(--lb-faint);opacity:0;transition:opacity .12s;font:400 15px/1 var(--lbw-sans);}
 .lbw-blk:hover > .lbw-ins{opacity:1;}
@@ -600,6 +597,11 @@ ${LB.brandCss('.lbw .lbw-brand', '.lbw .lbw-engr')}
 .lbw.has-rail:not(.is-mid):not(.is-narrow) .lbw-main > .lbw-center{grid-row:1 / 3;}
 .lbw.has-rail:not(.is-mid):not(.is-narrow) .lbw-main > .lbw-rail{grid-column:3;grid-row:2;}
 .lbw.is-mid.has-rail .lbw-main > .lbw-rail{grid-column:2;grid-row:3;}
+/* 11-10 作者：分屏时右栏「怎么在下面」——中等宽度且左栏收着时，右栏回到右边（栏宽同宽屏 236，右上角那一撮放得下） */
+.lbw.is-mid.is-tocoff.has-rail:not(.is-narrow) .lbw-main{grid-template-columns:minmax(0,1fr) 236px;column-gap:40px;justify-content:stretch;}
+.lbw.is-mid.is-tocoff.has-rail:not(.is-narrow) .lbw-corner{grid-column:2;}
+.lbw.is-mid.is-tocoff.has-rail:not(.is-narrow) .lbw-main > .lbw-center{grid-column:1;grid-row:1 / 3;}
+.lbw.is-mid.is-tocoff.has-rail:not(.is-narrow) .lbw-main > .lbw-rail{grid-column:2;grid-row:2;position:sticky;top:20px;margin-top:0;}
 .lbw.is-tocoff:not(.is-narrow) .lbw-corner{grid-column:1 / -1;}
 .lbw.is-tocoff:not(.is-narrow) .lbw-main > .lbw-center{grid-column:1;}
 .lbw.is-tocoff.has-rail:not(.is-mid):not(.is-narrow) .lbw-corner,.lbw.is-tocoff.has-rail:not(.is-mid):not(.is-narrow) .lbw-main > .lbw-rail{grid-column:2;}
@@ -2205,18 +2207,16 @@ function openEditor(i, caret = null, isNew = false, ins = null) {
   ta.placeholder = isNew && !p.body.trim() ? (p.role === 'topic' ? '一句话说说这个文件夹放什么' : '写下第一句：为什么关注这件事？') : '';
   const lv = (t, v) => btn({ text: t, data: { lv: v } });
   const fm = (cls, label, k, name) => btn({ cls, data: { fmt: k } }, label, name ? sr(name) : null);
+  // 11-10 作者圈的：只留 列表 / 待办 | B / I / U / 高亮 / 清除格式 | 附件（标题打「# 」、Ctrl+Alt+1–4 照样换）
   const bar = h('div', { cls: 'lbw-edbar' },
-    h('div', { cls: 'lbw-edrow' }, lv('正文', 0), lv('H1', 1), lv('H2', 2), lv('H3', 3), h('span', { cls: 'lbw-sep' }), lv('列表', 'ul'), lv('待办', 'task')),
-    E.kind === 'raw' ? null : h('div', { cls: 'lbw-edrow is-fmt' },
-      fm('is-b', 'B', 'b', '加粗'), fm('is-i', 'I', 'i', '斜体'), fm('is-u', 'U', 'u', '下划线'), fm('is-s', 'S', 's', '删除线'), fm('is-hl', h('span', { text: '高亮' }), 'hl', ''),
-      h('span', { cls: 'lbw-sep' }),
-      FONT_COLORS.map(([name, hex]) => btn({ cls: 'lbw-cdot', data: { color: hex } }, h('i', { attr: { style: `background:${hex}` } }), sr(name + '色字'))),
-      btn({ cls: 'lbw-cdot is-none', data: { color: '' } }, h('i'), sr('去掉字色')),
+    h('div', { cls: 'lbw-edrow' }, lv('列表', 'ul'), lv('待办', 'task'),
+      E.kind === 'raw' ? null : [h('span', { cls: 'lbw-sep' }),
+        fm('is-b', 'B', 'b', '加粗'), fm('is-i', 'I', 'i', '斜体'), fm('is-u', 'U', 'u', '下划线'), fm('is-hl', h('span', { text: '高亮' }), 'hl', ''),
+        btn({ cls: 'lbw-clr', data: { fmt: 'clear' } }, h('i'), sr('清除格式'))],
       h('span', { cls: 'lbw-sep' }), btn({ data: { attach: '1' } }, '附件')));
   bar.addEventListener('mousedown', ev => ev.preventDefault());
   for (const x of bar.querySelectorAll('[data-lv]')) x.addEventListener('click', () => setLevel(ta, x.dataset.lv));
-  for (const x of bar.querySelectorAll('[data-fmt]')) x.addEventListener('click', () => fmtSel(ta, x.dataset.fmt));
-  for (const x of bar.querySelectorAll('[data-color]')) x.addEventListener('click', () => colorSel(ta, x.dataset.color || null));
+  for (const x of bar.querySelectorAll('[data-fmt]')) x.addEventListener('click', () => (x.dataset.fmt === 'clear' ? clearSel(ta) : fmtSel(ta, x.dataset.fmt)));
   for (const x of bar.querySelectorAll('[data-attach]')) x.addEventListener('click', () => pickFiles(ta));
   E.bar = bar;
   E.el = h('div', { cls: 'lbw-blk is-editing' }, bar, shapeEl(E));
@@ -2267,7 +2267,6 @@ function replaceSel(ta, text, a, b) {
 }
 // 11-10 字的格式：选中一截按 B / I / U / S / 高亮（或 Ctrl+B / I / U）= 套上记号；已经套着同样的记号 = 去掉；没选字 = 放一对空记号，光标在中间
 const FMT = { b: ['**', '**'], i: ['*', '*'], u: ['<u>', '</u>'], s: ['~~', '~~'], hl: ['==', '=='] };
-const FONT_COLORS = [['红', '#e03131'], ['橙', '#f08c00'], ['绿', '#2f9e44'], ['蓝', '#1c7ed6'], ['紫', '#9c36b5'], ['灰', '#868e96']];
 const starRun = (v, at, dir) => { let n = 0; for (let k = dir < 0 ? at - 1 : at; k >= 0 && k < v.length && v[k] === '*'; k += dir) n++; return n; };
 function fmtSel(ta, kind) {
   const f = FMT[kind]; if (!f || !ED || ED.ta !== ta) return;
@@ -2282,24 +2281,26 @@ function fmtSel(ta, kind) {
   } else { replaceSel(ta, o + sel + c, a, b); ta.setSelectionRange(a + o.length, b + o.length); }
   autoGrow(ta);
 }
+// 清除格式（⊘）：选中的字去掉加粗 / 斜体 / 下划线 / 删除线 / 高亮 / 字色；选区正好被记号包着也一并去掉；没选字 = 这一整段
 const COLOR_OPEN = /<span style="color:\s*#[0-9a-fA-F]{3,8}\s*;?">$/;
-function colorSel(ta, hex) {
+const FMT_MARKS = /<span style="color:\s*#[0-9a-fA-F]{3,8}\s*;?">|<\/span>|<\/?u>|\*\*|==|~~/g;
+function clearSel(ta) {
   if (!ED || ED.ta !== ta) return;
-  if (hex && !/^#[0-9a-fA-F]{3,8}$/.test(hex)) return;
-  const v = ta.value, a = selStart(ta), b = selEnd(ta), sel = v.slice(a, b);
-  const tag = hex ? `<span style="color:${hex}">` : '';
-  const pre = COLOR_OPEN.exec(v.slice(0, a));
-  if (pre && v.startsWith('</span>', b)) {   // 选的正好是一截已经上色的字：换色 / 去色
-    const s0 = a - pre[0].length;
-    replaceSel(ta, tag ? tag + sel + '</span>' : sel, s0, b + 7);
-    const st = s0 + tag.length; ta.setSelectionRange(st, st + sel.length);
-  } else {
-    const m = /^<span style="color:\s*#[0-9a-fA-F]{3,8}\s*;?">([\s\S]*)<\/span>$/.exec(sel);
-    const inner = m ? m[1] : sel;
-    if (!tag && !m) return;
-    replaceSel(ta, tag ? tag + inner + '</span>' : inner, a, b);
-    ta.setSelectionRange(a + tag.length, a + tag.length + inner.length);
+  const v = ta.value;
+  let a = selStart(ta), b = selEnd(ta);
+  if (a === b) { a = 0; b = v.length; }
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const [o, c] of [['**', '**'], ['==', '=='], ['~~', '~~'], ['<u>', '</u>'], ['*', '*']]) {
+      if (a >= o.length && v.slice(a - o.length, a) === o && v.slice(b, b + c.length) === c) { a -= o.length; b += c.length; grew = true; }
+    }
+    const pre = COLOR_OPEN.exec(v.slice(0, a));
+    if (pre && v.startsWith('</span>', b)) { a -= pre[0].length; b += 7; grew = true; }
   }
+  const out = v.slice(a, b).replace(FMT_MARKS, '').replace(/(^|[^*])\*([^*\n]+)\*/g, '$1$2').replace(/^\*([^*\n]+)\*$/, '$1');
+  if (out === v.slice(a, b)) return;
+  replaceSel(ta, out, a, b);
+  ta.setSelectionRange(a, a + out.length);
   autoGrow(ta);
 }
 // 工具条 / Ctrl+Alt+0–4：换这一块的样子（只换记号，字不动）
