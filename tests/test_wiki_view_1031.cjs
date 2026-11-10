@@ -250,6 +250,7 @@ const run = async (name, fn) => { try { await fn(); console.log('  ok   ' + name
     assert.ok(b.includes('看图 ![粘贴-1](附件/2026-11/粘贴-1.png) [报告.pdf](附件/2026-11/报告.pdf)'), b);
     const pEl = A.qa('.lbw-blk p').find(x => x.textContent.includes('看图'));
     assert.ok(pEl.querySelector('img'), '图片嵌在正文');
+    assert.ok(A.q('.lbw-meta').textContent.includes('引用 1 篇收藏 · 1 个附件'), '页头引用数算上附件，贴的图不算：' + A.q('.lbw-meta').textContent);
     const fa = pEl.querySelector('.lbw-cite.is-file');
     assert.ok(fa && !fa.classList.contains('is-missing'), '附件和收藏引用一个样子');
     assert.equal(fa.querySelector('.lbw-ref').textContent, '2', '编号接在收藏引用（1）后面');

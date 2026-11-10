@@ -1988,7 +1988,10 @@ function renderPage(p) {
     h('div', { cls: 'lbw-crumbrow' }, crumb(fs[0] ? [btn({ text: fs[0].title, on: { click: () => goPage(fs[0]) } })] : []), R.aiBtn || null),
     titleInput(p, '标题'),
     h('div', { cls: 'lbw-meta' }, savedSpan(p), h('span', { cls: 'lbw-dot', text: '·' }), h('span', null, NUM(String(p._chars)), ' 字'),
-      p._cites.length ? [h('span', { cls: 'lbw-dot', text: '·' }), h('span', null, '引用 ', NUM(String(citeKeys(p).size)), ' 篇收藏')] : null),
+      // 11-10 作者：附件也算进引用数（贴进来的图片不算）
+      p._cites.length || p._files.length ? [h('span', { cls: 'lbw-dot', text: '·' }), h('span', null, '引用 ',
+        p._cites.length ? [NUM(String(citeKeys(p).size)), ' 篇收藏'] : null, p._cites.length && p._files.length ? ' · ' : null,
+        p._files.length ? [NUM(String(p._files.length)), ' 个附件'] : null)] : null),
     draftBar(p),
     docNodes(p, '写下第一句：为什么关注这件事？'),
     hint(['点哪段改哪段', h('span', null, kbd('Enter'), ' 下一段 / 下一条'), h('span', null, kbd('Shift Enter'), ' 段内换行'), h('span', null, kbd('Tab'), ' 缩进'), h('span', null, kbd('Ctrl B / I / U'), ' 加粗 / 斜体 / 下划线'),h('span', null, kbd('@'), ' 引用收藏'), h('span', null, kbd('Ctrl Z'), ' 撤销'), h('span', null, kbd('Esc'), ' 收起'), '段落开头打 # / - / [] 换成标题 / 列表 / 待办']),
