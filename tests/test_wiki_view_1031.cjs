@@ -294,6 +294,34 @@ const run = async (name, fn) => { try { await fn(); console.log('  ok   ' + name
     assert.ok(ta.value.endsWith('https://github.com/octo/new-repo '), '没见过的按 owner/repo 补全：' + ta.value);
   });
 
+  await run('11-10 图片：靠左 / 居中 / 靠右（文字绕排）、拖右下角改大小、原大；写回 alt（Obsidian 认宽度）', async () => {
+    const P = fakePlugin();
+    const { A, V } = await open({ plugin: P, files: { 'PersonalWiki/京都.md': page('pw-kyoto', '京都', { tags: ['travel'], body: '前面一段。\n\n![町屋|320](附件/2026-11/a.png) 旁边的字\n\n```\n![代码里的](附件/2026-11/a.png)\n```\n\n![町屋2](附件/2026-11/a.png)\n' }), 'PersonalWiki/附件/2026-11/a.png': 'PNG' } });
+    await openPage(A, 'pw-kyoto');
+    const imgs = () => A.qa('.lbw-doc .lbw-img');
+    assert.equal(imgs().length, 2, '代码块里的不算图');
+    assert.equal(imgs()[0].style.width, '320px', '|320 = 宽度');
+    assert.equal(imgs()[0].querySelector('img').getAttribute('alt'), '町屋', 'alt 里不带尺寸');
+    // 第二张（同一个文件）点「靠右」：只改它
+    imgs()[1].querySelector('[data-imgpos="right"]').click(); await tick(20);
+    let b = body(V, '京都.md');
+    assert.ok(b.includes('![町屋2|右](附件/2026-11/a.png)') && b.includes('![町屋|320](附件/2026-11/a.png)') && b.includes('![代码里的](附件/2026-11/a.png)'), b);
+    assert.ok(imgs()[1].classList.contains('is-right'), '靠右浮动，文字绕排');
+    assert.ok(!A.q('.lbw-ed'), '点工具不开编辑框');
+    // 第一张拖右下角
+    const grip = imgs()[0].querySelector('.lbw-imggrip');
+    const pe = (type, x) => { const e = new A.window.Event(type, { bubbles: true, cancelable: true }); e.clientX = x; e.pointerId = 1; return e; };
+    grip.dispatchEvent(pe('pointerdown', 100)); grip.dispatchEvent(pe('pointermove', 300)); grip.dispatchEvent(pe('pointerup', 300)); await tick(20);
+    b = body(V, '京都.md');
+    assert.ok(/!\[町屋\|\d+\]\(附件\/2026-11\/a\.png\) 旁边的字/.test(b) && !b.includes('町屋|320'), '拖完存新宽度：' + b);
+    imgs()[0].querySelector('[data-imgpos="left"]').click(); await tick(20);
+    assert.ok(/!\[町屋\|左\|\d+\]/.test(body(V, '京都.md')), '并排 + 宽度：' + body(V, '京都.md'));
+    imgs()[0].querySelector('[data-imgpos="reset"]').click(); await tick(20);
+    assert.ok(body(V, '京都.md').includes('![町屋|左](附件/2026-11/a.png)'), '原大：去掉宽度，并排留着');
+    imgs()[0].querySelector('[data-imgpos="left"]').click(); await tick(20);
+    assert.ok(body(V, '京都.md').includes('![町屋](附件/2026-11/a.png)'), '再点一次「靠左」= 取消并排');
+  });
+
   await run('11-10 文件夹页标题前不要大号编号', async () => {
     const P = fakePlugin(); const { A } = await open({ plugin: P });
     await expandAll(A); A.q('.lbw-tfold').click(); await tick(2);

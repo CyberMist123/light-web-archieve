@@ -252,6 +252,22 @@ ${LB.siteHeaderCss()}
 .lbw-doc pre code{color:inherit;font-size:inherit;}
 .lbw-doc hr{border:0;border-top:1px solid var(--lb-line);margin:10px 0;}
 .lbw-doc img{max-width:100%;border-radius:12px;}
+/* 11-10 图片：宽度写在外层；靠左 / 靠右 = 浮动、文字绕着排（没定宽默认 40%），居中 = 单独一行；标题、分隔线不绕 */
+.lbw-img{position:relative;display:inline-block;max-width:100%;vertical-align:top;line-height:0;}
+.lbw-img img{display:block;width:100%;height:auto;}
+.lbw-img.is-left{float:left;width:40%;margin:6px 22px 10px 0;}
+.lbw-img.is-right{float:right;width:40%;margin:6px 0 10px 22px;}
+.lbw-img.is-center{display:block;margin:8px auto;}
+.lbw-doc h1,.lbw-doc h2,.lbw-doc h3,.lbw-doc h4,.lbw-doc hr{clear:both;}
+.lbw-doc::after{content:"";display:block;clear:both;}
+.lbw-imgbar{position:absolute;top:8px;right:8px;z-index:2;display:none;gap:0;padding:2px;border:1px solid var(--lb-line);border-radius:999px;background:var(--lb-surface);font:400 11.5px/1 var(--lbw-sans);}
+.lbw .lbw-imgbar button{height:22px;padding:0 8px;border-radius:999px;color:var(--lb-muted);}
+.lbw .lbw-imgbar button:hover,.lbw .lbw-imgbar button.is-on{color:var(--lb-ink);background:var(--lb-soft);}
+.lbw-imggrip{position:absolute;right:-5px;bottom:-5px;z-index:2;display:none;width:14px;height:14px;border:1.5px solid var(--lb-ink);border-radius:50%;background:var(--lb-surface);cursor:nwse-resize;touch-action:none;}
+.lbw-img.is-right .lbw-imggrip{right:auto;left:-5px;cursor:nesw-resize;}
+.lbw-img:hover .lbw-imgbar{display:flex;}
+.lbw-img:hover .lbw-imggrip{display:block;}
+.lbw-img:hover img{outline:1px solid var(--lb-line);outline-offset:2px;}
 .lbw-blk{position:relative;margin:0 -16px;padding:3px 16px;border-radius:2px;transition:background-color .12s;}
 .lbw:not(.is-ro) .lbw-blk{cursor:text;}
 .lbw-blk + .lbw-blk{margin-top:12px;}
@@ -1165,6 +1181,21 @@ function citeEl(text, id) {
   a.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); openCite(id); });
   return a;
 }
+// 11-10 图片大小 / 和文字并排：写在 alt 里，Obsidian 认的写法 ![名|300](…)（最后一段数字 = 宽度）；
+// 并排再加一段 左 / 中 / 右：![名|右|300](…)——Obsidian 里只认宽度，并排是这个页面自己排的
+const IMG_POS = { 左: 'left', 中: 'center', 右: 'right', left: 'left', center: 'center', right: 'right' };
+function imgAlt(alt) {
+  const parts = String(alt || '').split('|');
+  const width = parts.slice(1).map(x => x.trim()).filter(x => /^\d{2,4}$/.test(x)).pop() || '';
+  const pos = IMG_POS[parts.slice(1).map(x => x.trim()).find(x => IMG_POS[x]) || ''] || '';
+  return { name: parts[0], width: width ? Number(width) : 0, pos };
+}
+function imgEl(alt, rel, url) {
+  const a = imgAlt(alt);
+  const w = h('span', { cls: 'lbw-img' + (a.pos ? ' is-' + a.pos : ''), data: { src: rel } }, h('img', { attr: { alt: a.name, src: url, loading: 'lazy' } }));
+  if (a.width) w.style.width = a.width + 'px';
+  return w;
+}
 function inl(src, parent) {
   let s = String(src ?? '');
   while (s) {
@@ -1180,7 +1211,7 @@ function inl(src, parent) {
     if (at > 0) parent.append(s.slice(0, at));
     s = s.slice(m.index + m[0].length);
     if (k === 'code') parent.append(h('code', { text: m[1] }));
-    else if (k === 'img') { const src2 = imgSrc(m[2]); parent.append(src2 ? h('img', { attr: { alt: m[1], src: src2, loading: 'lazy' } }) : m[0]); }
+    else if (k === 'img') { const src2 = imgSrc(m[2]); parent.append(src2 ? imgEl(m[1], m[2], src2) : m[0]); }
     else if (k === 'cite') parent.append(citeEl(m[1], m[2]));
     else if (k === 'wl') {
       const p = pageByTitle(m[1]);
@@ -2042,6 +2073,7 @@ function docNodes(p, placeholder) {
       blk.addEventListener('click', e => clickBlock(e, blk, p, i));
       // 段和段之间插一段：左边空白里的 ＋（10-31：以前只能在页尾「接着写」）
       blk.append(btn({ cls: 'lbw-ins', text: '+', on: { click: e => { e.stopPropagation(); openEditor(-1, 0, true, { kind: 'p', pre: '', at: b.e }); } } }, sr('在这段后面插一段')));
+      for (const w of blk.querySelectorAll('.lbw-img')) imgControls(w, p);
     }
     docEl.append(blk);
   });
@@ -2050,6 +2082,49 @@ function docNodes(p, placeholder) {
   R.add = btn({ cls: 'lbw-addblk', text: blocks.length ? '＋ 接着写…' : placeholder, on: { click: () => openEditor(-1, null, true) } });
   const draft = blocks.length ? null : btn({ cls: 'lbw-addblk', text: '或者写下你的思路，让 AI 按它搭框架、去收藏里找材料', data: { ai: 'draft' }, on: { click: () => openAiPlan(p) } });
   return [docEl, R.add, draft];
+}
+// 图片悬停出一条小工具：靠左 / 居中 / 靠右（像 Word 的文字环绕）、原大；右下角拖一下改大小。改的是正文里这张图的 alt
+function imgControls(w, p) {
+  const nth = () => { const same = [...R.doc.querySelectorAll('.lbw-img')].filter(x => x.dataset.src === w.dataset.src); return same.indexOf(w); };
+  const set = change => setImg(p, w.dataset.src, nth(), change);
+  const b = (text, title, change, on) => btn({ cls: on ? 'is-on' : '', data: { imgpos: title }, on: { click: e => { e.preventDefault(); e.stopPropagation(); set(change); } } }, text);
+  const cur = w.classList.contains('is-left') ? 'left' : w.classList.contains('is-right') ? 'right' : w.classList.contains('is-center') ? 'center' : '';
+  const bar = h('span', { cls: 'lbw-imgbar' },
+    b('靠左', 'left', { pos: cur === 'left' ? '' : '左' }, cur === 'left'), b('居中', 'center', { pos: cur === 'center' ? '' : '中' }, cur === 'center'),
+    b('靠右', 'right', { pos: cur === 'right' ? '' : '右' }, cur === 'right'), w.style.width ? b('原大', 'reset', { width: 0 }, false) : null);
+  const grip = h('span', { cls: 'lbw-imggrip', attr: { role: 'presentation' } });
+  for (const x of [bar, grip]) { x.addEventListener('mousedown', e => e.preventDefault()); x.addEventListener('click', e => e.stopPropagation()); }
+  grip.addEventListener('pointerdown', e => {
+    e.preventDefault(); e.stopPropagation();
+    const x0 = e.clientX, w0 = w.getBoundingClientRect().width || w.offsetWidth || 0;
+    const max = (R.doc && (R.doc.getBoundingClientRect().width || R.doc.clientWidth)) || 2000;
+    let now = w0;
+    try { if (typeof grip.setPointerCapture === 'function') grip.setPointerCapture(e.pointerId); } catch (err) { console.debug(err); }
+    const move = ev => { now = Math.round(Math.max(60, Math.min(max, w0 + (ev.clientX - x0) * (w.classList.contains('is-right') ? -1 : 1)))); w.style.width = now + 'px'; };
+    const up = () => { grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up); grip.removeEventListener('pointercancel', up); if (Math.abs(now - w0) >= 4) set({ width: now }); };
+    grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up); grip.addEventListener('pointercancel', up);
+  });
+  w.append(bar, grip);
+}
+// 正文里第 nth 张 src 是 rel 的图（代码块里的不算），改它的 alt：{pos:'左'|'中'|'右'|''}、{width: px | 0 = 原大}
+function setImg(p, rel, nth, change) {
+  if (readOnly || busyPage(p) || nth < 0) return;
+  if (ED && ED.p === p) commitEditor(false);
+  const body = p.body, fences = [...body.matchAll(/```[\s\S]*?(```|$)/g)].map(m => [m.index, m.index + m[0].length]);
+  let k = -1, hit = null;
+  for (const m of body.matchAll(/!\[([^\]]*)\]\(([^)\s]+)\)/g)) {
+    if (m[2] !== rel || fences.some(([a, b]) => m.index >= a && m.index < b)) continue;
+    if (++k === nth) { hit = m; break; }
+  }
+  if (!hit) { renderKeepScroll(); return; }
+  const a = imgAlt(hit[1]);
+  const pos = 'pos' in change ? change.pos : ({ left: '左', center: '中', right: '右' })[a.pos] || '';
+  const width = 'width' in change ? change.width : a.width;
+  const alt = [a.name.replace(/\|/g, ' '), pos, width ? String(width) : ''].filter(Boolean).join('|');
+  const md = `![${alt}](${rel})`;
+  if (md === hit[0]) { renderKeepScroll(); return; }
+  mutate(p, n => { n.body = body.slice(0, hit.index) + md + body.slice(hit.index + hit[0].length); });
+  renderKeepScroll();
 }
 // 这一页现在开着、还作数的整页 Markdown 框（被恢复 / 冲突作废的框 _lbDead，不再拿去存）
 function applySrc(p, ta) {
