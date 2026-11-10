@@ -275,6 +275,12 @@ ${LB.siteHeaderCss()}
 .lbw .lbw-cite.is-open{text-decoration-style:solid;text-decoration-color:var(--lb-ink);text-decoration-thickness:1px;}
 .lbw-cite.is-open .lbw-ref{background:var(--lb-ink);color:var(--lb-surface);}
 .lbw .lbw-cite.is-missing{color:var(--lb-muted);text-decoration-style:dashed;text-decoration-color:var(--lb-warn);}
+.lbw .lbw-gh{display:inline-flex;align-items:center;gap:4px;padding:0 7px 0 5px;border:1px solid var(--lb-line);border-radius:999px;color:var(--lb-ink);text-decoration:none;font:500 .86em/1.6 var(--lbw-mono);vertical-align:1px;}
+.lbw .lbw-gh:hover{border-color:var(--lb-ink);}
+.lbw-ghm{width:13px;height:13px;flex:none;fill:currentColor;}
+.lbw-rthumb.is-file{align-items:center;justify-content:center;border:1px solid var(--lb-line);background:var(--lb-surface);}
+.lbw-rthumb.is-file span{font:700 11px/1 var(--lbw-sans);letter-spacing:.06em;color:var(--lb-muted);}
+.lbw-ed.is-drop{outline:1px dashed var(--lb-ink)!important;outline-offset:4px!important;}
 .lbw-cite.is-missing .lbw-ref{border-style:dashed;border-color:var(--lb-warn);color:var(--lb-warn);font:400 10.5px/1 var(--lbw-sans);}
 .lbw .lbw-htag{font:400 .86em var(--lbw-sans);color:var(--lb-muted);text-decoration:none;cursor:pointer;}
 .lbw .lbw-htag:hover{color:var(--lb-ink);text-decoration:underline;text-underline-offset:4px;}
@@ -317,9 +323,9 @@ ${LB.siteHeaderCss()}
 .lbw .lbw-edbar button.is-u{text-decoration:underline;text-underline-offset:2px;}
 .lbw .lbw-edbar button.is-s{text-decoration:line-through;}
 .lbw .lbw-edbar button.is-hl span{background:var(--text-highlight-bg,rgba(255,208,0,.4));padding:0 2px;color:var(--lb-ink);}
-.lbw .lbw-edbar button.lbw-dot{width:20px;padding:0;display:grid;place-items:center;}
-.lbw-dot i{display:block;width:11px;height:11px;border-radius:50%;}
-.lbw-dot.is-none i{box-sizing:border-box;border:1px solid var(--lb-muted);background:linear-gradient(135deg,transparent 44%,var(--lb-muted) 44%,var(--lb-muted) 56%,transparent 56%);}
+.lbw .lbw-edbar button.lbw-cdot{width:20px;padding:0;display:grid;place-items:center;}
+.lbw-cdot i{display:block;width:11px;height:11px;border-radius:50%;}
+.lbw-cdot.is-none i{box-sizing:border-box;border:1px solid var(--lb-muted);background:linear-gradient(135deg,transparent 44%,var(--lb-muted) 44%,var(--lb-muted) 56%,transparent 56%);}
 /* 宽屏：工具条放到正文右边的空白里，不压上一行的字；中等宽 / 开着右栏 / 手机还在这段右上角 */
 .lbw:not(.is-mid):not(.has-side):not(.has-rail) .lbw-edbar{left:calc(100% + 10px);right:auto;bottom:auto;top:0;flex-direction:column;align-items:flex-start;gap:2px;flex-wrap:nowrap;width:max-content;max-width:none;margin:0;padding:3px 4px;border-radius:14px;}
 .lbw:not(.is-mid):not(.has-side):not(.has-rail) .lbw-edrow{flex-wrap:nowrap;justify-content:flex-start;}
@@ -752,6 +758,27 @@ function parsePage(text) {
 
 // ═════════════ 索引（从正文派生，同原型 reindex / personal_wiki.derive） ═════════════
 const CITE_RE = /\[([^\]\n]+)\]\(lwa:([\w-]+)\)/g;
+// 11-10 附件：[名](附件/年-月/文件)（图片是 ![名](附件/…)，嵌在正文里，不算引用）；和收藏引用同一套编号，一起列在右栏「引用」
+const ATT_DIR = '附件';
+const FILE_RE = /(?<!!)\[([^\]\n]+)\]\((附件\/[^)\s]+)\)/g;
+const REF_RE = new RegExp(CITE_RE.source + '|' + FILE_RE.source, 'g');
+// 这一页的引用，按正文里出现的先后：{key, item?, path?, title}；同一篇 / 同一个文件只算一次
+function refsOf(p) {
+  const out = [], seen = new Set();
+  for (const m of stripCode(p.body).matchAll(REF_RE)) {
+    const r = m[2] ? { key: citeKey(m[2]), item: m[2], title: m[1] } : { key: 'file:' + m[4], path: m[4], title: m[3] };
+    if (!seen.has(r.key)) { seen.add(r.key); out.push(r); }
+  }
+  return out;
+}
+const extOf = path => (/\.([0-9a-z]+)$/i.exec(String(path)) || ['', ''])[1].toLowerCase();
+// GitHub 链接：只渲染（不联网取信息）——显示成 owner/repo、owner/repo#12；点了在 Obsidian 内置网页浏览器里开（登录态留着）
+const GH_RE = /^https?:\/\/(?:www\.)?github\.com\/([\w.-]+)(?:\/([\w.-]+))?(?:\/(issues|pull|discussions)\/(\d+))?/i;
+function ghLabel(url) {
+  const m = GH_RE.exec(url); if (!m) return url;
+  const repo = m[2] ? `${m[1]}/${m[2].replace(/\.git$/i, '')}` : m[1];
+  return m[4] ? `${repo}#${m[4]}` : repo;
+}
 const WL_RE = /\[\[([^\]|\n]+)(?:\|([^\]\n]+))?\]\]/g;
 const TAG_RE = /(?:^|(?<=[\s(（，。、；：·]))#([^\s#\[\]()（）,，。、;；:：!！?？"'<>*`·]+)/gm;
 const stripCode = body => String(body || '').replace(/```[\s\S]*?```/g, m => m.replace(/[^\n]/g, ''));
@@ -765,6 +792,7 @@ function leadOf(p) {
 function derive(p) {
   const b = stripCode(p.body);
   p._cites = [...new Set([...b.matchAll(CITE_RE)].map(m => m[2]))];
+  p._files = [...new Set([...b.matchAll(FILE_RE)].map(m => m[2]))];
   const inline = [...new Set([...b.matchAll(TAG_RE)].map(m => m[1]).filter(t => !/^\d+$/.test(t)))];
   p._allTags = [...new Set([...(p.tags || []), ...inline])];
   p._heads = []; p._tasks = [];
@@ -1060,7 +1088,7 @@ function parseBlocks(src) {
 // 行内：按最早出现的写法逐段切（同原型 inline 的优先级），直接建 DOM（不拼 HTML）
 const INLINE = [
   ['code', /`([^`]+)`/], ['img', /!\[([^\]]*)\]\(([^)\s]+)\)/], ['cite', /\[([^\]\n]+)\]\(lwa:([\w-]+)\)/],
-  ['wl', /\[\[([^\]|\n]+)(?:\|([^\]\n]+))?\]\]/], ['link', /\[([^\]\n]+)\]\(([^)\s]+)\)/],
+  ['wl', /\[\[([^\]|\n]+)(?:\|([^\]\n]+))?\]\]/], ['file', /(?<!!)\[([^\]\n]+)\]\((附件\/[^)\s]+)\)/], ['link', /\[([^\]\n]+)\]\(([^)\s]+)\)/],
   ['url', /(^|[^\w/"=])(https?:\/\/[^\s<]+)/],
   // 11-10 作者：「正文能不能加粗、变颜色、高亮」——都用 Obsidian 认的写法，在 Obsidian 里直接看 md 也一样：
   //   ==高亮==、~~删除线~~、<u>下划线</u>、<span style="color:#e03131">字色</span>（颜色只认 #十六进制，别的样式不认）
@@ -1080,6 +1108,53 @@ function extLink(text, href) {
   const a = h('a', { cls: 'lbw-ext', attr: { href: safeHref(href), target: '_blank', rel: 'noopener' } }, text, h('span', { cls: 'lbw-m', text: '↗' }));
   a.addEventListener('click', e => e.stopPropagation());
   return a;
+}
+const GH_MARK = 'M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.9-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.9 1.52 2.34 1.08 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.64 0 0 .84-.27 2.75 1.02a9.6 9.6 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.37.2 2.39.1 2.64.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85v2.74c0 .27.18.58.69.48A10 10 0 0 0 12 2z';
+function ghEl(text, href) {
+  const a = h('a', { cls: 'lbw-gh', attr: { href: safeHref(href), target: '_blank', rel: 'noopener' } },
+    S('svg', { class: 'lbw-ghm', viewBox: '0 0 24 24', 'aria-hidden': 'true' }, S('path', { d: GH_MARK })), h('span', { text }));
+  a.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); openWeb(href); });
+  return a;
+}
+// 在 Obsidian 内置「网页浏览器」（核心插件 webviewer，1.8 起）里开：它的登录态一直留着；没开这个插件就交给系统浏览器，提示一次怎么开
+let webHinted = false;
+function openWeb(url) {
+  url = safeHref(url); if (url === '#') return;
+  const ip = app.internalPlugins;
+  let on = false;
+  try { on = !!(ip && (typeof ip.getEnabledPluginById === 'function' ? ip.getEnabledPluginById('webviewer') : ip.plugins && ip.plugins.webviewer && ip.plugins.webviewer.enabled)); } catch (e) { on = false; }
+  if (on) {
+    try {
+      const leaf = (LB.otherPane && LB.otherPane()) || app.workspace.getLeaf('tab');
+      return Promise.resolve(leaf.setViewState({ type: 'webviewer', active: true, state: { url, navigate: true } })).then(() => { try { app.workspace.revealLeaf && app.workspace.revealLeaf(leaf); } catch (e) { console.debug(e); } })
+        .catch(e => { LB.say('没在 Obsidian 里打开：' + errText(e), { kind: 'warn' }); if (WIN) WIN.open(url, '_blank'); });
+    } catch (e) { console.debug('[lb] webviewer', e); }
+  }
+  if (WIN) WIN.open(url, '_blank');
+  if (!webHinted) { webHinted = true; LB.say('想在 Obsidian 里打开 GitHub（登录一次一直有效）：设置 → 核心插件 → 打开「网页浏览器」', { kind: 'warn' }); }
+  return null;
+}
+// 附件：和收藏引用一个样子（虚下划线 + 圆圈编号）；点了 Obsidian 能看的（PDF / md / 图 / 音视频）在旁边那栏开，其它交给系统默认程序
+const VIEW_EXTS = new Set(['pdf', 'md', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'avif', 'mp3', 'wav', 'm4a', 'ogg', 'flac', 'mp4', 'webm', 'mov', 'mkv', 'canvas']);
+const NO_RUN_EXTS = new Set(['exe', 'bat', 'cmd', 'com', 'msi', 'ps1', 'vbs', 'vbe', 'js', 'jse', 'wsf', 'wsh', 'scr', 'lnk', 'hta', 'reg', 'cpl', 'jar', 'pif', 'msc']);
+const attFile = path => { try { return app.vault.getAbstractFileByPath(LB.path(WDIR + '/' + path)) || null; } catch (e) { return null; } };
+function fileEl(text, path) {
+  const f = attFile(path), no = CITE_NO.get('file:' + path);
+  const a = h('a', { cls: 'lbw-cite is-file' + (f ? '' : ' is-missing'), attr: { href: '#' }, data: { file: path } }, text,
+    h('span', { cls: 'lbw-ref', text: f ? String(no || '') : '缺' }));
+  a.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); openAttach(path); });
+  return a;
+}
+function openAttach(path) {
+  const f = attFile(path);
+  if (!f) { LB.say('附件找不到了（被挪走或删了）：' + path, { kind: 'warn' }); return null; }
+  const ext = extOf(path), fail = e => LB.say('打不开附件：' + errText(e), { kind: 'error' });
+  try {
+    if (VIEW_EXTS.has(ext)) { const leaf = (LB.otherPane && LB.otherPane()) || app.workspace.getLeaf('tab'); return Promise.resolve(leaf.openFile(f)).catch(fail); }
+    if (NO_RUN_EXTS.has(ext)) { LB.say('这类文件不在这里打开', { kind: 'warn' }); return null; }
+    if (typeof app.openWithDefaultApp === 'function') return Promise.resolve(app.openWithDefaultApp(f.path)).catch(fail);
+    return Promise.resolve(app.workspace.openLinkText(f.path, '', true)).catch(fail);
+  } catch (e) { fail(e); return null; }
 }
 function citeEl(text, id) {
   const it = resolveItem(id);
@@ -1110,8 +1185,9 @@ function inl(src, parent) {
       if (p) { const a = h('a', { cls: 'lbw-pl', attr: { href: '#' }, text: m[2] || m[1] }); a.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); goPage(p); }); parent.append(a); }
       else parent.append(m[2] || m[1]);
     }
-    else if (k === 'link') parent.append(extLink(m[1], m[2]));
-    else if (k === 'url') parent.append(extLink(m[2], m[2]));
+    else if (k === 'file') parent.append(fileEl(m[1], m[2]));
+    else if (k === 'link') parent.append(GH_RE.test(m[2]) ? ghEl(m[1], m[2]) : extLink(m[1], m[2]));
+    else if (k === 'url') { const u = m[2].replace(/[.,;:!?。，；：！？）)]+$/, ''); parent.append(GH_RE.test(u) ? ghEl(ghLabel(u), u) : extLink(u, u)); if (u.length < m[2].length) parent.append(m[2].slice(u.length)); }
     else if (k === 'color') { const el = h('span', { cls: 'lbw-color' }); el.style.color = m[1]; parent.append(inl(m[2], el)); }
     else if (k === 'u') parent.append(inl(m[1], h('u')));
     else if (k === 'hl') parent.append(inl(m[1], h('mark', { cls: 'lbw-hl' })));
@@ -1354,9 +1430,14 @@ function renderRail() {
     btn({ cls: 'lbw-rhead is-top', on: { click: () => { const sc = LB.scroller(); if (sc) sc.scrollTop = 0; } } }, h('span', { cls: 'lbw-rn', text: '—' }), h('span', { text: '摘要' })),
     heads.map((x, k) => btn({ cls: 'lbw-rhead is-l' + x.level, data: { toc: x.line }, on: { click: () => scrollToHead(x.line) } },
       h('span', { cls: 'lbw-rn lbw-num', text: x.level === 2 ? pad2(heads.filter((y, j) => j <= k && y.level === 2).length) : '' }), h('span', { text: x.text })))));
-  const keys = [...new Set(p._cites.map(citeKey))];
-  const rows = keys.map((k, i) => {
-    const id = p._cites.find(c => citeKey(c) === k), it = resolveItem(id);
+  const rows = refsOf(p).map((r, i) => {
+    if (r.path) {   // 附件：缩略格写扩展名（图片显示图）
+      const f = attFile(r.path), ext = extOf(r.path);
+      return btn({ cls: 'lbw-rsrc' + (f ? '' : ' is-gone'), data: { file: r.path }, on: { click: () => openAttach(r.path) } },
+        h('span', { cls: 'lbw-rthumb is-text is-file' }, h('span', { text: (ext || '文件').toUpperCase() })),
+        h('span', { cls: 'lbw-rsrc-t' }, h('span', { cls: 'lbw-rsrc-k' }, h('span', { cls: 'lbw-fnum', text: String(i + 1) }), f ? '附件' : '附件 · 找不到了'), h('span', { cls: 'lbw-rsrc-n', text: r.title })));
+    }
+    const k = r.key, id = r.item, it = resolveItem(id);
     const title = it ? it.title : '（找不到这篇收藏）';
     let src = '';
     if (it && it.cover) { try { src = String(app.vault.adapter.getResourcePath(LB.path(it.cover)) || ''); } catch (e) { src = ''; } }
@@ -1365,7 +1446,7 @@ function renderRail() {
       h('span', { cls: 'lbw-rsrc-t' }, h('span', { cls: 'lbw-rsrc-k' }, h('span', { cls: 'lbw-fnum', text: String(i + 1) }), it ? (/^bili|^bv/i.test(it.id) ? 'B 站' : '小红书') : ''), h('span', { cls: 'lbw-rsrc-n', text: title })));
   });
   rail.append(h('section', { cls: 'lbw-rsec' }, mhead('SOURCES', '引用'), rows.length ? rows : h('p', { cls: 'lbw-rnote', text: '这页还没有引用收藏。' }),
-    readOnly ? null : h('p', { cls: 'lbw-rnote', text: '在正文里打 @ 可以再引用一篇收藏。' })));
+    readOnly ? null : h('p', { cls: 'lbw-rnote', text: '在正文里打 @ 引用收藏；贴图、拖文件进来或点工具条「附件」加附件。' })));
   spyHeads();
 }
 // 目录吸住（10-31 晚，作者：「目录往下拉，目录没有固定住」）：先靠 CSS sticky；用户的 Obsidian 里某层祖先让 sticky 失效时，
@@ -1892,7 +1973,7 @@ function renderFolder(t) {
   const rest = listed ? [] : pagesIn(t).filter(p => !bodyTxt.includes(p.title));
   add(R.center, [
     crumb([h('span', null, '文件夹 ', NUM(pad2(k + 1)))]),
-    h('div', { cls: 'lbw-fhead' }, h('span', { cls: 'lbw-big', text: pad2(k + 1) }), titleInput(t, '文件夹名')),
+    h('div', { cls: 'lbw-fhead' }, titleInput(t, '文件夹名')),   // 11-10 作者：标题前那个大号编号不要了
     h('div', { cls: 'lbw-meta' }, savedSpan(t), h('span', { cls: 'lbw-dot', text: '·' }), h('span', null, NUM(String(pagesIn(t).length)), ' 页'), h('span', { cls: 'lbw-dot', text: '·' }), h('span', null, NUM(String(t._chars)), ' 字')),
     draftBar(t),
     docNodes(t, '写这个文件夹的索引：分几块、先看什么、为什么关注……'),
@@ -1902,30 +1983,12 @@ function renderFolder(t) {
 }
 function renderPage(p) {
   const fs = foldersOf(p);
-  const chips = h('span', { cls: 'lbw-chips' }, p.tags.map(t => {
-    const x = readOnly ? null : h('span', { cls: 'lbw-x', text: '×', attr: { 'aria-hidden': 'true' } });
-    if (x) x.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); if (busyPage(p)) return; mutate(p, n => { n.tags = n.tags.filter(g => g !== t); }); renderKeepScroll(); });
-    const a = h('a', { cls: 'lbw-chip', attr: { href: '#' }, data: { tag: t } }, '#' + t, x);
-    a.addEventListener('click', e => { e.preventDefault(); goTag(t); });
-    return a;
-  }));
-  if (!readOnly) {
-    if (UI.tagEdit) {
-      const iid = nextId('tag'), lid = nextId('tags');
-      const tg = h('input', { cls: 'lbw-chipin', attr: { id: iid, placeholder: '标签 / 文件夹', list: lid, type: 'text' } });
-      R.tagIn = tg;
-      let done = false;
-      const fin = commit => { if (done) return; done = true; const v = cleanTag(tg.value); UI.tagEdit = false; if (commit && v && !p.tags.includes(v) && !busyPage(p)) mutate(p, n => { n.tags = [...n.tags, v]; }); renderKeepScroll(); };
-      tg.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); fin(true); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fin(false); } });
-      tg.addEventListener('blur', () => { if (tg.isConnected) fin(true); });
-      add(chips, [h('label', { cls: 'lb-visually-hidden', attr: { for: iid }, text: '加标签或文件夹' }), tg, h('datalist', { attr: { id: lid } }, [...IDX.byTag.keys()].map(t => h('option', { attr: { value: t } })))]);
-    } else chips.append(btn({ cls: 'lbw-chipadd', on: { click: () => { UI.tagEdit = true; renderKeepScroll(); } } }, icon('plus'), sr('加标签')));
-  }
+  // 11-10 作者：页头那排 #标签 胶囊和 ＋ 不要了（文件夹归属在左边目录里拖；正文里写 #标签 照样算）
   add(R.center, [
     h('div', { cls: 'lbw-crumbrow' }, crumb(fs[0] ? [btn({ text: fs[0].title, on: { click: () => goPage(fs[0]) } })] : []), R.aiBtn || null),
     titleInput(p, '标题'),
     h('div', { cls: 'lbw-meta' }, savedSpan(p), h('span', { cls: 'lbw-dot', text: '·' }), h('span', null, NUM(String(p._chars)), ' 字'),
-      p._cites.length ? [h('span', { cls: 'lbw-dot', text: '·' }), h('span', null, '引用 ', NUM(String(citeKeys(p).size)), ' 篇收藏')] : null, chips),
+      p._cites.length ? [h('span', { cls: 'lbw-dot', text: '·' }), h('span', null, '引用 ', NUM(String(citeKeys(p).size)), ' 篇收藏')] : null),
     draftBar(p),
     docNodes(p, '写下第一句：为什么关注这件事？'),
     hint(['点哪段改哪段', h('span', null, kbd('Enter'), ' 下一段 / 下一条'), h('span', null, kbd('Shift Enter'), ' 段内换行'), h('span', null, kbd('Tab'), ' 缩进'), h('span', null, kbd('Ctrl B / I / U'), ' 加粗 / 斜体 / 下划线'),h('span', null, kbd('@'), ' 引用收藏'), h('span', null, kbd('Ctrl Z'), ' 撤销'), h('span', null, kbd('Esc'), ' 收起'), '段落开头打 # / - / [] 换成标题 / 列表 / 待办']),
@@ -1963,7 +2026,7 @@ function docNodes(p, placeholder) {
     ta.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); clearTimeout(t); applySrc(p, ta); UI.src = false; renderKeepScroll(); refreshIfStale(p); } });
     return [h('div', { cls: 'lbw-fm', text: frontText(p) + '　← 文件头由页面维护' }), ta];
   }
-  CITE_NO = new Map(); for (const id of p._cites) { const k = citeKey(id); if (!CITE_NO.has(k)) CITE_NO.set(k, CITE_NO.size + 1); }
+  CITE_NO = new Map(); for (const r of refsOf(p)) CITE_NO.set(r.key, CITE_NO.size + 1);   // 11-10：收藏和附件一套编号
   const { lines, blocks } = parseBlocks(p.body);
   const docEl = h('div', { cls: 'lbw-doc' });
   const A = UI.ai && UI.ai.id === p.id ? UI.ai : null;
@@ -2144,12 +2207,14 @@ function openEditor(i, caret = null, isNew = false, ins = null) {
     E.kind === 'raw' ? null : h('div', { cls: 'lbw-edrow is-fmt' },
       fm('is-b', 'B', 'b', '加粗'), fm('is-i', 'I', 'i', '斜体'), fm('is-u', 'U', 'u', '下划线'), fm('is-s', 'S', 's', '删除线'), fm('is-hl', h('span', { text: '高亮' }), 'hl', ''),
       h('span', { cls: 'lbw-sep' }),
-      FONT_COLORS.map(([name, hex]) => btn({ cls: 'lbw-dot', data: { color: hex } }, h('i', { attr: { style: `background:${hex}` } }), sr(name + '色字'))),
-      btn({ cls: 'lbw-dot is-none', data: { color: '' } }, h('i'), sr('去掉字色'))));
+      FONT_COLORS.map(([name, hex]) => btn({ cls: 'lbw-cdot', data: { color: hex } }, h('i', { attr: { style: `background:${hex}` } }), sr(name + '色字'))),
+      btn({ cls: 'lbw-cdot is-none', data: { color: '' } }, h('i'), sr('去掉字色')),
+      h('span', { cls: 'lbw-sep' }), btn({ data: { attach: '1' } }, '附件')));
   bar.addEventListener('mousedown', ev => ev.preventDefault());
   for (const x of bar.querySelectorAll('[data-lv]')) x.addEventListener('click', () => setLevel(ta, x.dataset.lv));
   for (const x of bar.querySelectorAll('[data-fmt]')) x.addEventListener('click', () => fmtSel(ta, x.dataset.fmt));
   for (const x of bar.querySelectorAll('[data-color]')) x.addEventListener('click', () => colorSel(ta, x.dataset.color || null));
+  for (const x of bar.querySelectorAll('[data-attach]')) x.addEventListener('click', () => pickFiles(ta));
   E.bar = bar;
   E.el = h('div', { cls: 'lbw-blk is-editing' }, bar, shapeEl(E));
   E.el.classList.toggle('is-li', E.kind === 'li' || E.kind === 'task');
@@ -2163,6 +2228,11 @@ function openEditor(i, caret = null, isNew = false, ins = null) {
   ED = E;
   ta.addEventListener('input', () => { mdShortcut(E); autoGrow(ta); suggest(ta); });
   ta.addEventListener('keydown', edKey);
+  // 11-10：剪贴板里的图片 / 文件直接贴，拖文件进来也行——存进 PersonalWiki/附件/，正文里插图片或附件引用
+  ta.addEventListener('paste', ev => { const fs = filesOf(ev.clipboardData); if (!fs.length) return; ev.preventDefault(); uploadFiles(ta, fs); });
+  ta.addEventListener('dragover', ev => { if (hasFiles(ev.dataTransfer)) { ev.preventDefault(); ta.classList.add('is-drop'); } });
+  ta.addEventListener('dragleave', () => ta.classList.remove('is-drop'));
+  ta.addEventListener('drop', ev => { ta.classList.remove('is-drop'); const fs = filesOf(ev.dataTransfer); if (!fs.length) return; ev.preventDefault(); uploadFiles(ta, fs); });
   ta.addEventListener('blur', () => setTimeout(() => {
     if (ED !== E || D.activeElement === ta) return;
     if (!ta.isConnected) { stashUnsaved(E.p); return; }   // §5.9：后台把它摘下（换页 / 关页）不提交，只把字留成草稿
@@ -2395,6 +2465,8 @@ function placeFixed(el, x, y) {
 function citeTitle(it) { return String(it.title || '未命名收藏').replace(/[\[\]\n]/g, ' ').trim(); }
 function suggest(ta) {
   const before = ta.value.slice(0, selStart(ta));
+  const gm = /(^|[\s（(，。：:；])(gh:|(?:https?:\/\/)?(?:www\.)?github\.com\/)([\w.\-\/]*)$/i.exec(before);
+  if (gm) { const g = ghSuggest(ta, gm); return showPop(ta, before, g.list, g.head, g.from, 'Enter 插入链接'); }
   const m = /(^|[\s（(，。：:；])@([^\s@]*)$/.exec(before);
   if (!m) { closePop(); return; }
   const cur = ED ? ED.p : current(), q = m[2];
@@ -2403,18 +2475,22 @@ function suggest(ta) {
   else pool = ITEMS.filter(it => cur && (it.tags || []).some(t => cur._allTags.includes(t)));
   let list = pool.slice(0, 6).map(it => { const used = citedBy(it.id); return { id: it.id, title: citeTitle(it), sub: `${itemType(it)}${it.author ? ' · ' + it.author : ''}${used.length ? ' · 已在《' + used[0].title + '》引用' : ''}` }; });
   if (!list.length) list = [{ id: '', title: '收藏里没找到', sub: '', off: true }];
+  showPop(ta, before, list, [h('span', { cls: 'lbw-kick', text: 'ARCHIVE' }), h('span', { cls: 'lbw-cap', text: q ? '从收藏里引用' : '和本页标签相关 · 接着打字搜' }), q ? h('span', { cls: 'lbw-q', text: '@' + q }) : null],
+    m.index + m[1].length, 'Enter 插入，接着写一句为什么');
+}
+function showPop(ta, before, list, head, from, enterText) {
   closePop();
   const el = h('div', { cls: 'lbw-pop is-sug', attr: { role: 'listbox' } },
-    h('div', { cls: 'lbw-ph' }, h('span', { cls: 'lbw-kick', text: 'ARCHIVE' }), h('span', { cls: 'lbw-cap', text: q ? '从收藏里引用' : '和本页标签相关 · 接着打字搜' }), q ? h('span', { cls: 'lbw-q', text: '@' + q }) : null),
+    h('div', { cls: 'lbw-ph' }, head),
     list.map((x, k) => { const b = btn({ cls: k === 0 && !x.off ? 'is-on' : '', data: { k }, attr: { disabled: !!x.off } }, x.title, x.sub ? h('small', { text: x.sub }) : null); b.addEventListener('click', () => pickPop(k)); return b; }),
-    h('div', { cls: 'lbw-pf' }, h('span', { text: '↑↓ 选' }), h('span', { text: 'Enter 插入，接着写一句为什么' }), h('span', { text: 'Esc 关' })));
+    h('div', { cls: 'lbw-pf' }, h('span', { text: '↑↓ 选' }), h('span', { text: enterText }), h('span', { text: 'Esc 关' })));
   el.addEventListener('mousedown', e => e.preventDefault());
   R.layer.append(el);
   const r = ta.getBoundingClientRect();
   const vw = (WIN && WIN.innerWidth) || 1200, vh = (WIN && WIN.innerHeight) || 800;
   const below = r.top + 28 + before.split('\n').length * 30 + 6, ph = el.offsetHeight || 0;
   placeFixed(el, Math.max(8, Math.min(r.left + 12, vw - 392)), below + ph <= vh - 8 ? below : Math.max(8, r.top - ph - 14));
-  Object.assign(POP, { el, items: list, on: 0, ta, from: m.index + m[1].length });
+  Object.assign(POP, { el, items: list, on: 0, ta, from });
 }
 function popKey(ev) {
   const k = ev.key;
@@ -2426,9 +2502,77 @@ function popKey(ev) {
 }
 function pickPop(k) {
   const x = POP.items[k], ta = POP.ta; if (!x || x.off || !ta) return;
+  if (x.gh) { replaceRange(ta, x.gh + ' ', POP.from, selStart(ta)); closePop(); autoGrow(ta); ta.focus(); return; }
   const ref = ED && ED.ta === ta ? citeToken(ED, x.id) : 'lwa:' + x.id;   // 编辑框里显示短号 @1，存的时候换回完整 id
   replaceRange(ta, `[${x.title}](${ref}) — `, POP.from, selStart(ta));
   closePop(); autoGrow(ta); ta.focus();
+}
+
+// ═════════════ 附件：贴图 / 拖进来 / 工具条选文件 → pwiki attach（单一写盘口） ═════════════
+const ATT_MAX = 50 * 1024 * 1024;
+const hasFiles = dt => !!dt && [...(dt.types || [])].includes('Files');
+function filesOf(dt) {
+  if (!dt) return [];
+  const out = [...(dt.files || [])];
+  if (!out.length && dt.items) for (const it of [...dt.items]) { if (it && it.kind === 'file') { const f = it.getAsFile && it.getAsFile(); if (f) out.push(f); } }
+  return out;
+}
+function pickFiles(ta) {
+  const inp = h('input', { attr: { type: 'file', multiple: '' } });
+  inp.style.display = 'none';
+  inp.addEventListener('change', () => { const fs = [...(inp.files || [])]; inp.remove(); if (fs.length) uploadFiles(ta, fs); });
+  R.layer.append(inp);
+  inp.click();
+}
+function b64Of(buf) {
+  const u8 = new Uint8Array(buf); let s = '';
+  for (let k = 0; k < u8.length; k += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(k, k + 0x8000));
+  return (WIN && WIN.btoa ? WIN.btoa(s) : G.btoa(s));
+}
+const IMG_TYPE_EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp', 'image/bmp': 'bmp', 'image/svg+xml': 'svg' };
+async function uploadFiles(ta, files) {
+  const p = ED && ED.ta === ta ? ED.p : editPage(); if (!p || readOnly) return;
+  for (const f of files) {
+    const typeExt = IMG_TYPE_EXT[f.type] || '';
+    // 截图贴进来名字是 image.png：交给后端起「粘贴-时间」的名字
+    const name = f.name && !/^image\.\w+$/i.test(f.name) ? f.name : '.' + (typeExt || extOf(f.name || '') || 'png');
+    if ((f.size || 0) > ATT_MAX) { LB.say(`「${f.name || '图片'}」太大了（上限 50 MB）`, { kind: 'warn' }); continue; }
+    let r;
+    try {
+      LB.say(`正在存「${f.name || '图片'}」…`);
+      const data = b64Of(await f.arrayBuffer());
+      r = await wcall('attach', { input: { name, data }, timeoutMs: 120000 });
+    } catch (e) { LB.say('附件没存上：' + errText(e), { kind: 'error' }); continue; }
+    const label = String(r.image ? r.name.replace(/\.[^.]+$/, '') : r.name).replace(/[\[\]\n]/g, ' ');
+    const md = r.image ? `![${label}](${r.path})` : `[${label}](${r.path})`;
+    if (ED && ED.ta === ta && ta.isConnected) {
+      const a = selStart(ta), b = selEnd(ta), v = ta.value;
+      const text = (a > 0 && !/\s$/.test(v.slice(0, a)) ? ' ' : '') + md + (b < v.length && !/^\s/.test(v.slice(b)) ? ' ' : '');
+      replaceSel(ta, text, a, b); autoGrow(ta);
+    } else {   // 存的时候编辑框已经收了：接在页尾
+      mutate(p, n => { n.body = String(n.body || '').replace(/\s+$/, '') + '\n\n' + md + '\n'; });
+      renderKeepScroll();
+    }
+    LB.say(`已加附件 ${r.name}`, { kind: 'ok' });
+  }
+}
+// GitHub 补全：打 gh: 或 github.com/ 出候选（这个 Wiki 和收藏里出现过的仓库），回车插完整链接；没有就按打的 owner/repo 补
+let GH_KNOWN = null;
+function knownGh() {
+  if (GH_KNOWN && GH_KNOWN.n === PAGES.size + ITEMS.length) return GH_KNOWN.list;
+  const seen = new Map(), re = /https?:\/\/(?:www\.)?github\.com\/[\w.-]+\/[\w.-]+/gi;
+  const add = (txt, from) => { for (const m of String(txt || '').matchAll(re)) { const u = m[0].replace(/\.git$|[.,;:]+$/i, ''); const k = u.toLowerCase(); if (!seen.has(k)) seen.set(k, { url: u, from }); } };
+  for (const p of PAGES.values()) add(p.body, '本 Wiki 里用过');
+  for (const it of ITEMS) add([it.title, it.summary, it.search_fields && it.search_fields.body].join('\n'), '收藏里出现过');
+  GH_KNOWN = { n: PAGES.size + ITEMS.length, list: [...seen.values()] };
+  return GH_KNOWN.list;
+}
+function ghSuggest(ta, m) {
+  const q = m[3].toLowerCase();
+  let list = knownGh().filter(x => !q || ghLabel(x.url).toLowerCase().includes(q)).slice(0, 6).map(x => ({ gh: x.url, title: ghLabel(x.url), sub: x.from }));
+  if (/^[\w.-]+\/[\w.-]+/.test(m[3]) && !list.some(x => x.title.toLowerCase() === q)) list.push({ gh: 'https://github.com/' + m[3].replace(/\/+$/, ''), title: m[3].replace(/\/+$/, ''), sub: '插入这个链接' });
+  if (!list.length) list = [{ title: '接着打 owner/repo', sub: '', off: true }];
+  return { list, head: [h('span', { cls: 'lbw-kick', text: 'GITHUB' }), h('span', { cls: 'lbw-cap', text: '点了在 Obsidian 里开，登录态留着' })], from: m.index + m[1].length };
 }
 
 // ═════════════ 收藏引用：开到右栏（和问收藏同一个 openArchiveSource） ═════════════

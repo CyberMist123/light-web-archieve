@@ -120,6 +120,56 @@ def file_name_for(title: str, page_id: str) -> str:
     return name + ".md"
 
 
+# ── 附件（11-10：正文里贴图 / 传 Word、PDF、md 等任意文件） ─────────────
+# 放 PersonalWiki/附件/<年-月>/；scan 只看顶层 .md，不会把附件当成页。正文里写相对 PersonalWiki 的路径：
+# 图片 ![名](附件/2026-11/x.png)，其它 [名](附件/2026-11/x.pdf)——Obsidian 里直接看 md 也认。
+ATTACH_DIR = "附件"
+ATTACH_MAX = 50 * 1024 * 1024
+IMAGE_EXTS = {"png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "avif"}
+# 双击就会跑起来的类型不收（页面点附件会交给系统默认程序打开）
+_EXEC_EXTS = {"exe", "bat", "cmd", "com", "msi", "ps1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "scr", "lnk", "hta", "reg", "cpl", "jar", "pif", "msc"}
+_ATTACH_BAD = re.compile(r'[\\/:*?"<>|#^\[\]()%\x00-\x1f\s]+')
+
+
+def _attach_name(name: str) -> tuple[str, str]:
+    raw = Path(str(name or "").replace("\\", "/")).name
+    stem, dot, ext = raw.rpartition(".")
+    if not dot:
+        stem, ext = raw, ""
+    ext = re.sub(r"[^0-9A-Za-z]", "", ext).lower()[:10]
+    stem = _ATTACH_BAD.sub("-", stem).strip(" .-")[:60].strip(" .-")
+    if not stem or _RESERVED.match(stem):
+        stem = ("粘贴-" if ext in IMAGE_EXTS else "附件-") + datetime.now().strftime("%Y%m%d-%H%M%S")
+    return stem, ext
+
+
+def attach_file(name: str, data_b64: str, vault: Path | None = None) -> dict[str, Any]:
+    """存一个附件，回 {path（相对 PersonalWiki）, name, size, image}。同名不覆盖，加 -2、-3。"""
+    import base64
+    import binascii
+    stem, ext = _attach_name(name)
+    if ext in _EXEC_EXTS:
+        raise WikiError("BAD_ARGS", f"不收 .{ext} 这类能直接运行的文件")
+    try:
+        data = base64.b64decode(str(data_b64 or ""), validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise WikiError("BAD_ARGS", f"附件内容不对：{errtext(exc)}") from exc
+    if not data:
+        raise WikiError("BAD_ARGS", "附件是空的")
+    if len(data) > ATTACH_MAX:
+        raise WikiError("BAD_ARGS", f"附件太大（{len(data) // 1048576} MB），上限 {ATTACH_MAX // 1048576} MB")
+    month = datetime.now().strftime("%Y-%m")
+    folder = wiki_dir(vault) / ATTACH_DIR / month
+    folder.mkdir(parents=True, exist_ok=True)
+    suffix = "." + ext if ext else ""
+    target, n = folder / (stem + suffix), 1
+    while target.exists():
+        n += 1
+        target = folder / f"{stem}-{n}{suffix}"
+    storage.atomic_write_bytes(target, data)
+    return {"path": f"{ATTACH_DIR}/{month}/{target.name}", "name": target.name, "size": len(data), "image": ext in IMAGE_EXTS}
+
+
 # ── 扫描 ──────────────────────────────────────────────────────────────
 def scan(vault: Path | None = None) -> dict[str, dict[str, Any]]:
     """id → {page, path, hash}。只看 PersonalWiki 顶层的 .md（.history / .trash 不算）；解析在 wiki_page.scan_dir。"""
@@ -598,6 +648,8 @@ def add_parser(sub) -> None:
     ws.add_parser("trash", help="列出删掉的页（PersonalWiki/.trash）")
     u = ws.add_parser("undelete", help="把删掉的一页放回来")
     u.add_argument("name", help="trash 列出的 name")
+    at = ws.add_parser("attach", help="存一个附件到 PersonalWiki/附件/<年-月>/：stdin 一个 JSON {name, data(base64)}，回相对路径")
+    at.add_argument("--input", default="-", help="JSON 文件路径，默认 stdin")
     a = ws.add_parser("ai", help="让文本 AI 改一段 / 整页：stdin 一个 JSON {id, scope:block|page, text, instruction, preset?}；只回建议，不写盘")
     a.add_argument("--input", default="-", help="JSON 文件路径，默认 stdin")
 
@@ -715,6 +767,10 @@ def run(args) -> int:
         elif cmd == "undelete":
             res = undelete(args.name)
             dump_json(outcome(res, ok=True, message=f"已找回《{res['page']['title']}》"))
+        elif cmd == "attach":
+            data = _read_input(args.input)
+            res = attach_file(str(data.get("name") or ""), str(data.get("data") or ""))
+            dump_json(outcome(res, ok=True, message=f"已存附件 {res['name']}"))
         elif cmd == "ai":   # 由 wiki_ai.main 接（__main__ 直接转过去）：这里不 import wiki_ai，免得把本模块卷进大 import 环
             raise WikiError("BAD_ARGS", "「pwiki ai」请用 python -m link_brain pwiki ai")
         else:

@@ -87,6 +87,12 @@ function fakePlugin() {
       if (P.aiFail) throw Object.assign(new Error(P.aiFail), { code: 'NOT_CONFIGURED' });
       return { ok: true, text: typeof P.aiText === 'function' ? P.aiText(input) : P.aiText, model: 'demo-model', lost_cites: [], scope: input.scope };
     }
+    if (op === 'attach') {   // 11-10：像真后端——存到 PersonalWiki/附件/2026-11/，截图（.png 没名字）起「粘贴-…」
+      const name = input.name.startsWith('.') ? '粘贴-1' + input.name : input.name;
+      const rel = '附件/2026-11/' + name;
+      P.V.set('PersonalWiki/' + rel, Buffer.from(input.data, 'base64').toString('latin1'));
+      return { ok: true, path: rel, name, size: 1, image: /\.(png|jpe?g|gif|webp)$/i.test(name) };
+    }
     if (op === 'history') return { ok: true, versions: [] };
     if (op === 'index') return { ok: true };
     throw Object.assign(new Error('没写这个 op：' + op), { code: 'BAD_ARGS' });
@@ -224,6 +230,74 @@ const run = async (name, fn) => { try { await fn(); console.log('  ok   ' + name
     // 不认的样式原样当字显示（不往页面里塞任意样式）
     A.q('.lbw-addblk').click(); ta = A.q('.lbw-ed'); ta.value = '<span style="color:red;background:url(x)">坏</span>'; key(A, ta, 'Escape'); await tick(20);
     assert.ok(A.qa('.lbw-blk p').some(x => x.textContent.includes('<span style="color:red;background:url(x)">坏</span>')));
+  });
+
+  await run('11-10 附件：贴图 → 插图片；拖文件 → 插附件引用，和收藏引用一套编号、右栏同列；点附件在旁边开', async () => {
+    const P = fakePlugin(); const { A, V, app } = await open({ plugin: P });
+    await openPage(A, 'pw-stay');
+    const fakeFile = (name, type, text) => ({ name, type, size: text.length, arrayBuffer: async () => Uint8Array.from(Buffer.from(text, 'latin1')).buffer });
+    const ev = (type, files) => { const e = new A.window.Event(type, { bubbles: true, cancelable: true }); e.clipboardData = e.dataTransfer = { files, types: ['Files'] }; return e; };
+    A.q('.lbw-addblk').click(); let ta = A.q('.lbw-ed');
+    ta.value = '看图'; ta.setSelectionRange(2, 2);
+    ta.dispatchEvent(ev('paste', [fakeFile('image.png', 'image/png', '\x89PNG')])); await tick(20);
+    const att = P.calls.find(c => c.op === 'attach');
+    assert.ok(att && att.input.name === '.png' && Buffer.from(att.input.data, 'base64').toString('latin1') === '\x89PNG', '截图交给后端起名，内容是 base64');
+    assert.equal(ta.value, '看图 ![粘贴-1](附件/2026-11/粘贴-1.png)', '插在光标处');
+    ta.dispatchEvent(ev('drop', [fakeFile('报告.pdf', 'application/pdf', '%PDF')])); await tick(20);
+    assert.ok(ta.value.endsWith('[报告.pdf](附件/2026-11/报告.pdf)'), ta.value);
+    key(A, ta, 'Escape'); await tick(20);
+    const b = body(V, '住宿偏好.md');
+    assert.ok(b.includes('看图 ![粘贴-1](附件/2026-11/粘贴-1.png) [报告.pdf](附件/2026-11/报告.pdf)'), b);
+    const pEl = A.qa('.lbw-blk p').find(x => x.textContent.includes('看图'));
+    assert.ok(pEl.querySelector('img'), '图片嵌在正文');
+    const fa = pEl.querySelector('.lbw-cite.is-file');
+    assert.ok(fa && !fa.classList.contains('is-missing'), '附件和收藏引用一个样子');
+    assert.equal(fa.querySelector('.lbw-ref').textContent, '2', '编号接在收藏引用（1）后面');
+    const rows = A.qa('.lbw-rail .lbw-rsrc');
+    assert.equal(rows.length, 2); assert.ok(rows[1].textContent.includes('附件') && rows[1].textContent.includes('PDF'), '右栏「引用」里也列附件');
+    fa.click(); await tick(2);
+    const leaf = app.workspace.leaves.at(-1);
+    assert.equal(leaf.opened[0].path, 'PersonalWiki/附件/2026-11/报告.pdf', 'PDF 在 Obsidian 里开');
+    // 工具条「附件」钮：选文件
+    blk(A, '结尾一段').click(); ta = A.q('.lbw-ed');
+    assert.ok(A.q('.lbw-blk.is-editing [data-attach]'), '工具条有「附件」');
+    // 找不到的附件：虚线「缺」
+    A.q('.lbw-ed').value = '结尾一段。[旧.docx](附件/2026-01/旧.docx)'; key(A, A.q('.lbw-ed'), 'Escape'); await tick(20);
+    assert.ok(A.q('.lbw-cite.is-file.is-missing'), '附件找不到了：标成缺');
+  });
+
+  await run('11-10 GitHub 链接：渲染成 owner/repo，点了在 Obsidian 网页浏览器开；打 gh: 补全', async () => {
+    const P = fakePlugin(); const { A, app } = await open({ plugin: P, files: { 'PersonalWiki/京都.md': page('pw-kyoto', '京都', { tags: ['travel'], body: '参考 https://github.com/acme/kyoto-map 和 [这个讨论](https://github.com/acme/kyoto-map/issues/12)。\n' }) } });
+    await openPage(A, 'pw-kyoto');
+    const gh = A.qa('.lbw-gh');
+    assert.deepEqual(gh.map(a => a.textContent), ['acme/kyoto-map', '这个讨论'], '裸链接显示 owner/repo；写了字的用字');
+    assert.ok(A.qa('.lbw-blk p')[0].textContent.includes('acme/kyoto-map 和'), '链接后面的字照常');
+    app.internalPlugins = { getEnabledPluginById: id => (id === 'webviewer' ? {} : null) };
+    gh[0].click(); await tick(2);
+    const leaf = app.workspace.leaves.at(-1);
+    assert.deepEqual(leaf.viewState && [leaf.viewState.type, leaf.viewState.state.url], ['webviewer', 'https://github.com/acme/kyoto-map'], '开在内置网页浏览器');
+    app.internalPlugins = { getEnabledPluginById: () => null };
+    const opened = []; A.window.open = u => opened.push(u);
+    gh[1].click(); await tick(2);
+    assert.deepEqual(opened, ['https://github.com/acme/kyoto-map/issues/12'], '没开网页浏览器插件：交给系统浏览器');
+    assert.ok(A.notices.some(n => n.includes('网页浏览器')), '提示怎么打开');
+    // 补全
+    A.q('.lbw-addblk').click(); const ta = A.q('.lbw-ed');
+    ta.value = '见 gh:kyo'; ta.setSelectionRange(ta.value.length, ta.value.length); ta.dispatchEvent(new A.window.Event('input'));
+    assert.ok(A.q('.lbw-pop.is-sug') && A.q('.lbw-pop.is-sug').textContent.includes('acme/kyoto-map'), '用过的仓库出现在候选里');
+    key(A, ta, 'Enter');
+    assert.equal(ta.value, '见 https://github.com/acme/kyoto-map ');
+    ta.value += 'gh:octo/new-repo'; ta.setSelectionRange(ta.value.length, ta.value.length); ta.dispatchEvent(new A.window.Event('input'));
+    key(A, ta, 'Enter');
+    assert.ok(ta.value.endsWith('https://github.com/octo/new-repo '), '没见过的按 owner/repo 补全：' + ta.value);
+  });
+
+  await run('11-10 文件夹页标题前不要大号编号', async () => {
+    const P = fakePlugin(); const { A } = await open({ plugin: P });
+    await expandAll(A); A.q('.lbw-tfold').click(); await tick(2);
+    assert.ok(A.q('.lbw-fhead') && !A.q('.lbw-fhead .lbw-big'));
+    await openPage(A, 'pw-stay');
+    assert.ok(A.q('.lbw-meta') && !A.q('.lbw-meta .lbw-chip') && !A.q('.lbw-chipadd'), '页头那排 #标签 和 ＋ 也不要');
   });
 
   await run('原地改：段落 / 列表一条 / 标题，记号不显示；首页没有历史钮', async () => {
