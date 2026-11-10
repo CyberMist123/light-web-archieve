@@ -239,7 +239,10 @@ const tocPage = (A, title) => A.qa('.lbw-tpage').find(b => b.textContent === tit
   A.qa('.lbw-blk')[0].click();
   let ta = A.q('.lbw-ed');
   assert.ok(ta && A.q('.lbw-edbar'), '点一段出编辑框和层级工具条');
-  assert.deepEqual(texts(A, '.lbw-edbar button'), ['正文', 'H1', 'H2', 'H3', '列表', '待办'], '10-31：浅色小工具条（AI 从页头进，格式条上不放）');
+  assert.deepEqual(A.qa('.lbw-edbar .lbw-edrow')[0].querySelectorAll('button').map(b => b.textContent), ['正文', 'H1', 'H2', 'H3', '列表', '待办'], '10-31：浅色小工具条（AI 从页头进，格式条上不放）');
+  assert.deepEqual(A.qa('.lbw-edbar [data-fmt]').map(b => b.dataset.fmt), ['b', 'i', 'u', 's', 'hl'], '11-10：第二行字的格式');
+  assert.equal(A.qa('.lbw-edbar [data-color]').length, 7, '6 种字色 + 去色');
+  assert.ok(!A.q('.lbw-edbar [data-ai]'));
   assert.ok(!A.q('.lbw-edbar button[disabled]'));
   assert.equal(ta.parentElement.tagName, 'P', '原地改：编辑框套在和阅读时同一个元素里');
   assert.equal(ta.value, '为什么记：每次订酒店都从头翻收藏。');

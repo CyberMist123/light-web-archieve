@@ -139,6 +139,93 @@ const run = async (name, fn) => { try { await fn(); console.log('  ok   ' + name
     assert.ok(!wrap.classList.contains('is-tocoff'), '「目录」钮打开');
   });
 
+  await run('11-10 两边都能收起：左栏顶上「收起」钮 / 右上角右栏开关（记住）', async () => {
+    const P = fakePlugin(); const { A } = await open({ plugin: P });
+    const wrap = A.q('.lbw');
+    assert.ok(A.q('.lbw-hbtn[data-railbtn]').hidden, '首页没有右栏，也不出开关');
+    A.q('.lbw-ltabs .lbw-lfold').click(); await tick(1);
+    assert.ok(wrap.classList.contains('is-tocoff'), '左栏顶上的钮 = 整栏收起');
+    A.q('.lbw-fab').click(); await tick(1);
+    assert.ok(!wrap.classList.contains('is-tocoff'), '左下角「目录」打开');
+    await openPage(A, 'pw-stay');
+    const rb = A.q('.lbw-hbtn[data-railbtn]');
+    assert.ok(rb.hidden && wrap.classList.contains('has-rail') && !A.q('.lbw-rail').hidden, '打开一页：右栏开着，右上角不出「展开大纲」');
+    A.q('.lbw-rail .lbw-mhead .lbw-rfold').click(); await tick(1);
+    assert.ok(!wrap.classList.contains('has-rail') && A.q('.lbw-rail').hidden && !rb.hidden && rb.textContent === '展开大纲', '右栏顶上「收起」：收起后右上角出「展开大纲」');
+    await openPage(A, 'pw-kyoto');
+    assert.ok(A.q('.lbw-rail').hidden, '换一页还是收着（记住）');
+    await more(A, '打开右边栏');
+    assert.ok(wrap.classList.contains('has-rail') && !A.q('.lbw-rail').hidden, '「···」里也能打开');
+    await more(A, '收起右边栏'); rb.click(); await tick(1);
+    assert.ok(wrap.classList.contains('has-rail') && rb.hidden, '「展开大纲」打开');
+  });
+
+  await run('11-10 正文像 Word：Tab 缩进 / Shift+Tab 退回，回车新段接着缩，Shift+Enter 段内换行', async () => {
+    const P = fakePlugin(); const { A, V } = await open({ plugin: P });
+    await openPage(A, 'pw-stay');
+    A.q('.lbw-addblk').click(); let ta = A.q('.lbw-ed');
+    ta.value = '第一段'; ta.setSelectionRange(3, 3);
+    key(A, ta, 'Tab');
+    assert.equal(A.q('.lbw-ed'), ta, 'Tab 不把焦点带走，还在这一段');
+    assert.equal(ta.value, '　　第一段'); assert.equal(ta.selectionStart, 5, '光标跟着字走');
+    key(A, ta, 'Enter'); await tick(5);
+    ta = A.q('.lbw-ed'); assert.equal(ta.value, '　　', '回车：新的一段照样缩进'); assert.equal(ta.selectionStart, 2);
+    ta.value = '　　第二段\n第二行'; ta.setSelectionRange(ta.value.length, ta.value.length);
+    key(A, ta, 'Enter', { shiftKey: true });
+    assert.equal(A.q('.lbw-ed'), ta, 'Shift+Enter 不新开一段（留给框自己换行）');
+    ta.setSelectionRange(0, ta.value.length); key(A, ta, 'Tab', { shiftKey: true });
+    assert.equal(ta.value, '第二段\n第二行', 'Shift+Tab：选中的几行都退回');
+    key(A, ta, 'Tab'); assert.equal(ta.value, '　　第二段\n　　第二行');
+    key(A, ta, 'Escape'); await tick(20);
+    const b = body(V, '住宿偏好.md');
+    assert.ok(b.includes('　　第一段\n\n　　第二段\n　　第二行'), JSON.stringify(b.slice(-60)));
+    const p = A.qa('.lbw-blk p').find(x => x.textContent.includes('第二段'));
+    assert.ok(p && p.querySelector('br') && p.textContent.startsWith('　　'), '阅读时：缩进留着，段内换行是 <br>');
+    // 「　　1. 」不是列表（Markdown 也不认），还是正文
+    A.q('.lbw-addblk').click(); ta = A.q('.lbw-ed'); ta.value = '　　1. 先订票'; key(A, ta, 'Escape'); await tick(20);
+    assert.ok(A.qa('.lbw-blk p').some(x => x.textContent.includes('1. 先订票')), '全角缩进开头的「1.」仍是段落');
+  });
+
+  await run('11-10 字的格式：Ctrl+B / I / U、工具条删除线 / 高亮 / 字色，再按一次去掉；阅读时渲染成对应样子', async () => {
+    const P = fakePlugin(); const { A, V } = await open({ plugin: P });
+    await openPage(A, 'pw-stay');
+    A.q('.lbw-addblk').click(); let ta = A.q('.lbw-ed');
+    ta.value = '重要的话'; ta.setSelectionRange(0, 2);
+    key(A, ta, 'b', { ctrlKey: true });
+    assert.equal(ta.value, '**重要**的话'); assert.deepEqual([ta.selectionStart, ta.selectionEnd], [2, 4], '选区还是那两个字');
+    key(A, ta, 'i', { ctrlKey: true });
+    assert.equal(ta.value, '***重要***的话', '粗体里再斜体');
+    key(A, ta, 'i', { ctrlKey: true });
+    assert.equal(ta.value, '**重要**的话', '再按一次 I 只去斜体，粗体还在');
+    key(A, ta, 'b', { ctrlKey: true });
+    assert.equal(ta.value, '重要的话', '再按一次 B 去掉');
+    const bar = A.q('.lbw-blk.is-editing .lbw-edbar');
+    ta.setSelectionRange(2, 4); bar.querySelector('[data-fmt="hl"]').click();
+    assert.equal(ta.value, '重要==的话==');
+    ta.setSelectionRange(0, 2); bar.querySelector('[data-color="#e03131"]').click();
+    assert.equal(ta.value, '<span style="color:#e03131">重要</span>==的话==');
+    assert.equal(ta.value.slice(ta.selectionStart, ta.selectionEnd), '重要');
+    bar.querySelector('[data-color="#1c7ed6"]').click();
+    assert.equal(ta.value, '<span style="color:#1c7ed6">重要</span>==的话==', '换色不套两层');
+    bar.querySelector('[data-color=""]').click();
+    assert.equal(ta.value, '重要==的话==', '去色');
+    ta.setSelectionRange(0, 0); bar.querySelector('[data-fmt="s"]').click();
+    assert.equal(ta.value, '~~~~重要==的话==', '没选字：放一对记号'); assert.equal(ta.selectionStart, 2);
+    ta.value = '~~划掉~~ <u>下划</u> <span style="color:#2f9e44">绿字</span> **粗** ==亮==';
+    key(A, ta, 'Escape'); await tick(20);
+    assert.ok(body(V, '住宿偏好.md').includes('~~划掉~~ <u>下划</u> <span style="color:#2f9e44">绿字</span> **粗** ==亮=='), '存的是 Obsidian 认的写法');
+    const p = A.qa('.lbw-blk p').find(x => x.textContent.includes('划掉'));
+    assert.equal(p.querySelector('del').textContent, '划掉');
+    assert.equal(p.querySelector('u').textContent, '下划');
+    assert.equal(p.querySelector('.lbw-color').style.color, '#2f9e44');
+    assert.equal(p.querySelector('strong').textContent, '粗');
+    assert.equal(p.querySelector('mark.lbw-hl').textContent, '亮');
+    assert.ok(!p.textContent.includes('<span'), '标签不露出来');
+    // 不认的样式原样当字显示（不往页面里塞任意样式）
+    A.q('.lbw-addblk').click(); ta = A.q('.lbw-ed'); ta.value = '<span style="color:red;background:url(x)">坏</span>'; key(A, ta, 'Escape'); await tick(20);
+    assert.ok(A.qa('.lbw-blk p').some(x => x.textContent.includes('<span style="color:red;background:url(x)">坏</span>')));
+  });
+
   await run('原地改：段落 / 列表一条 / 标题，记号不显示；首页没有历史钮', async () => {
     const P = fakePlugin(); const { A, V } = await open({ plugin: P });
     assert.ok(A.q('.lbw-hbtn[data-hist]').hidden, '首页不显示历史钮');
@@ -341,7 +428,7 @@ const run = async (name, fn) => { try { await fn(); console.log('  ok   ' + name
     // 1101 作者：Wiki 不要页头——右上角一小撮：三页切换 + 历史 + ···
     assert.equal(A.q('.lbw-head'), null);
     assert.deepEqual(A.qa('.lbw-corner .lb-page-nav button').map(b => b.textContent), ['浏览收藏', '问收藏']);
-    assert.deepEqual(A.qa('.lbw-corner .lbw-hbtn').map(b => b.dataset.hist ? '历史' : b.classList.contains('is-more') ? '…' : '?'), ['历史', '…'], '右上角 历史 · ···（AI 不在这里）');
+    assert.deepEqual(A.qa('.lbw-corner .lbw-hbtn').filter(b => !b.dataset.railbtn).map(b => b.dataset.hist ? '历史' : b.classList.contains('is-more') ? '…' : '?'), ['历史', '…'], '右上角 历史 · ···（AI 不在这里；右栏开关只在打开一页时出现）');
     assert.ok(!A.q('.lbw-hbtn[data-ai]'), '首页没有「AI 整理本页」');
     await openPage(A, 'pw-kyoto');
     assert.ok(A.q('.lbw-crumbrow .lbw-hbtn[data-ai]'), '打开一页：「AI 整理本页」在面包屑那一行');
