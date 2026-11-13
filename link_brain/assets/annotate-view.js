@@ -146,9 +146,16 @@ function paintVt() {
 function seekTo(sec) {
   const v = findVideo();
   if (!v) { notify('没找到这篇的视频'); return; }
-  try { v.currentTime = Number(sec) || 0; } catch {}
+  const target = Math.max(0, Number(sec) || 0);
+  if (v.readyState === 0 && typeof v.addEventListener === 'function') {
+    v.addEventListener('loadedmetadata', () => {
+      try { v.currentTime = target; } catch {}
+    }, { once: true });
+  }
+  try { v.currentTime = target; } catch {}
   try { const p = v.play && v.play(); if (p && p.catch) p.catch(() => {}); } catch {}
-  try { v.scrollIntoView && v.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch {}
+  const inLocked = typeof v.closest === 'function' && v.closest('.lb-media-locked');
+  if (!inLocked) { try { v.scrollIntoView && v.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch {} }
 }
 function emitAnnots() {
   if (!isBili) return;
@@ -619,6 +626,9 @@ function renderStar() {
   if (typeof star.setAttribute === 'function') star.setAttribute('title', off);
   if (!starBusy && !starHintTimer) starHint.setText('');   // 1031 作者：正文页不常写「已收藏」（星本身是亮的）；正在收藏 / 没收藏上这类过程字照旧
 }
+// 1113：按下 ★ 时不让批注输入框失焦——不然 ta.onblur 先把写到一半的草稿定稿提交了
+star.onpointerdown = (e) => { if (e && e.preventDefault) e.preventDefault(); };
+star.onmousedown = star.onpointerdown;
 star.onclick = async () => {
   if (starBusy) return;
   const off = starOffText();

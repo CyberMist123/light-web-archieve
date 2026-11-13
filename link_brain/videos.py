@@ -247,8 +247,15 @@ def transcribe(row, *, rescreen=False):
         _report(row,result)
         return {'item_id':row['item_id'],'status':'skipped','error':got['error']}
     import shutil
-    from .sources.bilibili import ytdlp
-    ff = 'ffmpeg' if shutil.which('ffmpeg') else (ytdlp.ffmpeg_exe() or 'ffmpeg')
+    ff = 'ffmpeg'
+    if not shutil.which('ffmpeg'):
+        try:
+            import imageio_ffmpeg
+            _b = imageio_ffmpeg.get_ffmpeg_exe()
+            if _b and Path(_b).is_file():
+                ff = _b
+        except Exception:  # noqa: BLE001
+            pass
     audio=obj/'derived/transcript-audio.wav';audio.parent.mkdir(exist_ok=True)
     try:
         try:

@@ -32,7 +32,7 @@ const fontFace = (family, rel, range, extra = '') => {
   try { u = String(app.vault.adapter.getResourcePath?.(LB.path(rel)) || ''); } catch (e) { u = ''; }
   return u ? `@font-face{font-family:"${family}";src:url("${u.replace(/"/g, '%22')}") format("woff2");font-weight:300 700;font-style:italic;font-display:swap;unicode-range:${range};${extra}}\n` : '';
 };
-LB.style('lb-wiki-style', LB.brandFontCss() + fontFace('LB Digits Inline', FONT_FILE, 'U+0030-0039', 'size-adjust:114%;') + `
+LB.style('lb-wiki-style', LB.brandFontCss() + fontFace('LB Digits Inline', FONT_FILE, 'U+0030-0039,U+002D', 'size-adjust:114%;') + `
 .markdown-preview-view.lb-wikipage,.markdown-source-view.lb-wikipage{--file-line-width:100%;}
 .lb-wikipage .markdown-preview-sizer,.lb-wikipage .markdown-preview-section,.lb-wikipage .cm-sizer,.lb-wikipage .cm-contentContainer,.lb-wikipage .cm-content,.lb-wikipage .block-language-dataviewjs{width:100%!important;max-width:none!important;}
 .lb-wikipage .markdown-preview-sizer,.lb-wikipage .markdown-preview-section,.lb-wikipage .cm-sizer,.lb-wikipage .cm-contentContainer,.lb-wikipage .cm-content,.lb-wikipage .block-language-lb-page{width:100%!important;max-width:none!important;}
@@ -133,8 +133,8 @@ ${LB.siteHeaderCss()}
 .lbw-tfold .lbw-tw .lbw-ico{width:12px;height:12px;stroke-width:2;}
 .lbw-tfold.is-open .lbw-tw{transform:none;}
 .lbw-tfold > .lbw-num{flex:none;min-width:14px;font-size:17px;color:var(--lb-muted);}
-.lbw-tfold .lbw-nm{min-width:0;}
-.lbw-tfold .lbw-c{margin-left:auto;font-size:16px;color:var(--lb-muted);}
+.lbw-tfold .lbw-nm{flex:1;min-width:0;}
+.lbw-tfold .lbw-c{flex:none;font-size:16px;color:var(--lb-muted);}
 .lbw-tfold:hover .lbw-nm{text-decoration:underline;text-underline-offset:4px;}
 .lbw-tfold.is-current::before{content:"";position:absolute;left:-12px;top:9px;bottom:9px;width:2px;background:var(--lb-ink);}
 .lbw .lbw-tpage{display:block;padding:4px 4px 4px 34px;}
@@ -146,10 +146,10 @@ ${LB.siteHeaderCss()}
 .lbw-tpage .lbw-tsw{flex:none;width:12px;margin-left:-16px;color:var(--lb-muted);transform:rotate(-90deg);transition:transform .15s;}
 .lbw-tpage .lbw-tsw.is-open{transform:none;}
 .lbw-tpage .lbw-tsw .lbw-ico{width:12px;height:12px;stroke-width:2;}
-.lbw-tpage .lbw-tadd{flex:none;width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;color:var(--lb-muted);border-radius:2px;opacity:0;}
-.lbw-tpage:hover .lbw-tadd,.lbw-tpage .lbw-tadd:focus{opacity:1;}
-.lbw-tpage .lbw-tadd:hover{color:var(--lb-ink);}
-.lbw-tpage .lbw-tadd .lbw-ico{width:12px;height:12px;}
+.lbw-trow .lbw-tadd{flex:none;width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;align-self:center;color:var(--lb-muted);border-radius:2px;opacity:0;}
+.lbw-trow:hover .lbw-tadd,.lbw-trow .lbw-tadd:focus{opacity:1;}
+.lbw-trow .lbw-tadd:hover{color:var(--lb-ink);}
+.lbw-trow .lbw-tadd .lbw-ico{width:12px;height:12px;}
 .lbw-tpage.is-current::before{content:"";position:absolute;left:20px;top:7px;bottom:7px;width:2px;background:var(--lb-ink);}
 .lbw-trow[draggable=true]{cursor:grab;}
 .lbw-tpage[draggable=true]:hover::after{content:"\\2807";position:absolute;left:5px;top:4px;font:400 13px/1.5 var(--lbw-sans);color:var(--lb-muted);}
@@ -255,8 +255,8 @@ ${LB.siteHeaderCss()}
 /* 11-10 图片：宽度写在外层；靠左 / 靠右 = 浮动、文字绕着排（没定宽默认 40%），居中 = 单独一行；标题、分隔线不绕 */
 .lbw-img{position:relative;display:inline-block;max-width:100%;vertical-align:top;line-height:0;}
 .lbw-img img{display:block;width:100%;height:auto;}
-.lbw-img.is-left{float:left;width:40%;margin:6px 22px 10px 0;}
-.lbw-img.is-right{float:right;width:40%;margin:6px 0 10px 22px;}
+.lbw-img.is-left{float:left;width:40%;margin:6px 22px 10px 0;z-index:2;}
+.lbw-img.is-right{float:right;width:40%;margin:6px 0 10px 22px;z-index:2;}
 .lbw-img.is-center{display:block;margin:8px auto;}
 .lbw-doc h1,.lbw-doc h2,.lbw-doc h3,.lbw-doc h4,.lbw-doc hr{clear:both;}
 .lbw-doc::after{content:"";display:block;clear:both;}
@@ -319,7 +319,7 @@ ${LB.siteHeaderCss()}
 .lbw-rnone{margin:10px 0 0;color:var(--lb-muted);font:400 13px/1.6 var(--lbw-sans);}
 /* 编辑态（10-31 作者：「不要跳出来一个巨大的黑框，就正常改」）：原地改——编辑框套在和阅读时同一个元素里（p / h2 / li / blockquote），
    字体、字号、行距、缩进全继承，点开不跳；只有一条浅色小工具条浮在这一段右上角（绝对定位，不占地方） */
-.lbw-blk.is-editing{background:var(--lb-soft);cursor:text;}
+.lbw-blk.is-editing{background:var(--lb-soft);cursor:text;z-index:3;}
 .lbw .lbw-ed,.lbw .lbw-ed:hover,.lbw .lbw-ed:focus,.lbw .lbw-ed:focus-visible{display:block;width:100%;min-width:0;height:auto;min-height:0;margin:0;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;outline:none;resize:none;overflow:hidden;font:inherit;line-height:inherit;letter-spacing:inherit;color:inherit;caret-color:var(--lb-ink);}
 .lbw-ed::placeholder{color:var(--lb-faint);}
 .lbw-doc h2.is-ed::after{display:none;}
@@ -341,9 +341,6 @@ ${LB.siteHeaderCss()}
 .lbw .lbw-edbar button.is-hl span{background:var(--text-highlight-bg,rgba(255,208,0,.4));padding:0 2px;color:var(--lb-ink);}
 .lbw .lbw-edbar button.lbw-clr{width:24px;padding:0;display:grid;place-items:center;}
 .lbw-clr i{display:block;width:12px;height:12px;box-sizing:border-box;border:1.3px solid currentColor;border-radius:50%;background:linear-gradient(135deg,transparent 44%,currentColor 44%,currentColor 56%,transparent 56%);}
-/* 宽屏：工具条放到正文右边的空白里，不压上一行的字；中等宽 / 开着右栏 / 手机还在这段右上角 */
-.lbw:not(.is-mid):not(.has-side):not(.has-rail) .lbw-edbar{left:calc(100% + 10px);right:auto;bottom:auto;top:0;flex-direction:column;align-items:flex-start;gap:2px;flex-wrap:nowrap;width:max-content;max-width:none;margin:0;padding:3px 4px;border-radius:14px;}
-.lbw:not(.is-mid):not(.has-side):not(.has-rail) .lbw-edrow{flex-wrap:nowrap;justify-content:flex-start;}
 /* 段和段之间：左边空白里悬停出一个 ＋，点了在这段后面插一段 */
 .lbw .lbw-ins{position:absolute;left:-14px;top:3px;width:22px;height:22px;display:grid;place-items:center;border-radius:999px;color:var(--lb-faint);opacity:0;transition:opacity .12s;font:400 15px/1 var(--lbw-sans);}
 .lbw-blk:hover > .lbw-ins{opacity:1;}
@@ -577,21 +574,24 @@ ${LB.brandCss('.lbw .lbw-brand', '.lbw .lbw-engr')}
 .lbw-rsrc-n{font:600 14px/1.45 var(--lbw-serif);color:var(--lb-ink);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}
 .lbw .lbw-rsrc:hover .lbw-rsrc-n{text-decoration:underline;text-underline-offset:3px;}
 .lbw-rnote{margin:10px 0 0;font:400 12px/1.6 var(--lbw-sans);color:var(--lb-muted);}
-/* 左栏：「目录 | 关系图」下划线分页 + ＋，下面一条搜索（只有一道墨线） */
-.lbw-ltabs{display:flex;align-items:center;gap:22px;margin:0 0 14px;border-bottom:1px solid var(--lb-line);}
-.lbw .lbw-ltab{padding:6px 0 9px;margin-bottom:-1px;border-bottom:2.5px solid transparent;font:400 15px/1.3 var(--lbw-serif);color:var(--lb-muted);}
+/* 左栏：「目录 | 关系图」下划线分页 + 日记 + ＋，下面一条搜索（只有一道墨线） */
+.lbw-ltabs{display:flex;align-items:center;gap:14px;margin:0 0 14px;border-bottom:1px solid var(--lb-line);}
+.lbw.is-mid .lbw-ltabs{gap:10px;}
+.lbw .lbw-ltab{padding:6px 0 9px;margin-bottom:-1px;border-bottom:2.5px solid transparent;font:400 15px/1.3 var(--lbw-serif);color:var(--lb-muted);white-space:nowrap;}
 .lbw .lbw-ltab.is-on{color:var(--lb-ink);font-weight:600;border-bottom-color:var(--lb-ink);}
-.lbw .lbw-lnew{margin-left:auto;width:32px;height:32px;display:grid;place-items:center;color:var(--lb-ink);border-radius:999px;}
+.lbw .lbw-lnew{margin-left:auto;width:30px;height:30px;display:grid;place-items:center;color:var(--lb-ink);border-radius:999px;}
 .lbw .lbw-lnew:hover{background:var(--lb-soft);}
 .lbw-lbtns{display:flex;align-items:center;gap:0;margin-left:auto;}
 .lbw .lbw-lbtns .lbw-lnew{margin-left:0;}
-.lbw .lbw-lfold{height:28px;padding:0 8px;border-radius:999px;color:var(--lb-muted);font:400 12.5px/1 var(--lbw-sans);white-space:nowrap;}
-.lbw .lbw-lfold:hover{background:var(--lb-soft);color:var(--lb-ink);}
+.lbw .lbw-ldiary,.lbw .lbw-lfold{height:28px;padding:0 7px;border-radius:999px;color:var(--lb-muted);font:400 12.5px/1 var(--lbw-sans);white-space:nowrap;}
+.lbw .lbw-ldiary:hover,.lbw .lbw-lfold:hover{background:var(--lb-soft);color:var(--lb-ink);}
 .lbw .lbw-rfold{flex:none;height:24px;margin-right:-8px;padding:0 8px;border-radius:999px;color:var(--lb-muted);font:400 12.5px/1 var(--lbw-sans);white-space:nowrap;}
 .lbw .lbw-rfold:hover{background:var(--lb-soft);color:var(--lb-ink);}
 .lbw-findw{gap:8px;height:36px;margin:0 0 18px;padding:0 12px;border:0;border-radius:999px;background:var(--lb-soft);color:var(--lb-muted);}
 .lbw-findw .lbw-ico{width:15px;height:15px;flex:none;}
 .lbw .lbw-find{font-size:14px;}
+.lbw .lbw-findx{flex:none;width:20px;height:20px;display:grid;place-items:center;margin-right:-4px;border-radius:999px;color:var(--lb-muted);font:400 15px/1 var(--lbw-sans);}
+.lbw .lbw-findx:hover{background:var(--lb-surface);color:var(--lb-ink);}
 .lbw-tmap{border-bottom:0;}
 .lbw .lbw-tmap .lbw-mpin{display:inline-flex;align-items:center;gap:6px;width:auto;margin-top:10px;font:400 12.5px/1 var(--lbw-sans);color:var(--lb-muted);}
 /* 目录树：不要编号；当前页左边一个实心小圆点；篇数斜体靠右 */
@@ -849,9 +849,20 @@ function pagesIn(t) {
 // 1106 多级：页面带「上级/<id>」标签 = 挂在那一页下面（目录里缩进一级；上级没了就回到原处）
 const SUB_PFX = '上级/';
 const parentOf = p => { for (const t of (p.tags || [])) if (t.startsWith(SUB_PFX)) { const u = PAGES.get(t.slice(SUB_PFX.length)); if (u && u !== p) return u; } return null; };
-const childrenOf = p => [...PAGES.values()].filter(c => c.role === 'page' && parentOf(c) === p).sort((a, b) => cmpStr(b.title, a.title));
-const isDiary = p => /日记/.test(p.title || '');
+function isDescendant(candId, ancId) {
+  const seen = new Set([ancId]);
+  let cur = PAGES.get(candId);
+  while (cur) { if (seen.has(cur.id)) return true; seen.add(cur.id); cur = parentOf(cur); }
+  return false;
+}
+const isDiary = p => /^(日记|journal)$/i.test(String(p?.title || '').trim());
+function childrenOf(p) {
+  const list = [...PAGES.values()].filter(c => c.role === 'page' && parentOf(c) === p);
+  const rank = id => { const k = (p.order || []).indexOf(id); return k < 0 ? 1e6 : k; };
+  return list.sort((a, b) => rank(a.id) - rank(b.id) || (isDiary(p) ? cmpStr(b.title, a.title) : (cmpStr(a.created || '~', b.created || '~') || cmpStr(a.title, b.title))));
+}
 const today = () => { const d = new Date(), z = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`; };
+const todayMmDd = () => { const d = new Date(), z = n => String(n).padStart(2, '0'); return `${z(d.getMonth() + 1)}-${z(d.getDate())}`; };
 const loosePages = () => [...PAGES.values()].filter(p => p.role === 'page' && !foldersOf(p).length && !parentOf(p)).sort(byUpdated);
 const savedOf = p => ({ title: p.title, tags: [...(p.tags || [])], body: p.body, order: [...(p.order || [])] });
 const sameState = (a, b) => !!a && !!b && a.title === b.title && a.body === b.body && (a.tags || []).join('\n') === (b.tags || []).join('\n') && (a.order || []).join('\n') === (b.order || []).join('\n');
@@ -1023,11 +1034,12 @@ const BAND = (w, cur) => { const g = 24; const mid = cur.mid ? w < 1040 + g : w 
 function paintWidth(w) {
   w = Number(w) || wrap.clientWidth || 0;
   fitToc(); placeDock();
-  if (w <= 0) return;
+  if (w <= 0) { placeDrawers(); return; }
   const cur = { mid: wrap.classList.contains('is-mid'), narrow: wrap.classList.contains('is-narrow') };
   const b = lastW ? BAND(w, cur) : { mid: w < 1040, narrow: w < 680 };
   wrap.classList.toggle('is-mid', b.mid);
   wrap.classList.toggle('is-narrow', b.narrow);
+  placeDrawers();
   const changed = !!lastW && (b.mid !== cur.mid || b.narrow !== cur.narrow);
   lastW = w;
   if (changed && UI.view === 'home' && !ED) { clearTimeout(paintWidth.t); paintWidth.t = setTimeout(() => { if (UI.view === 'home' && !ED) renderCenter(); }, 150); }
@@ -1036,7 +1048,7 @@ if (typeof ResizeObserver === 'function') {
   try { const ro = new ResizeObserver(es => { for (const e of es) paintWidth(e.contentRect && e.contentRect.width); }); ro.observe(wrap); LB.onUnload(() => ro.disconnect()); }
   catch (e) { console.debug('[lb] wiki resize', e); }
 }
-function setDrawer(on) { UI.drawer = !!on; R.toc.classList.toggle('is-open', UI.drawer); }
+function setDrawer(on) { UI.drawer = !!on; R.toc.classList.toggle('is-open', UI.drawer); placeDrawers(); }
 
 // ═════════════ 路由 ═════════════
 const current = () => (UI.view === 'page' ? PAGES.get(UI.id) || null : null);
@@ -1105,7 +1117,7 @@ function parseBlocks(src) {
 }
 // 行内：按最早出现的写法逐段切（同原型 inline 的优先级），直接建 DOM（不拼 HTML）
 const INLINE = [
-  ['code', /`([^`]+)`/], ['img', /!\[([^\]]*)\]\(([^)\s]+)\)/], ['cite', /\[([^\]\n]+)\]\(lwa:([\w-]+)\)/],
+  ['code', /`([^`]+)`/], ['img', /!\[([^\]]*)\]\(([^)\s]+)\)/], ['wimg', /!\[\[([^\]|\n]+)(?:\|([^\]\n]+))?\]\]/], ['cite', /\[([^\]\n]+)\]\(lwa:([\w-]+)\)/],
   ['wl', /\[\[([^\]|\n]+)(?:\|([^\]\n]+))?\]\]/], ['file', /(?<!!)\[([^\]\n]+)\]\((附件\/[^)\s]+)\)/], ['link', /\[([^\]\n]+)\]\(([^)\s]+)\)/],
   ['url', /(^|[^\w/"=])(https?:\/\/[^\s<]+)/],
   // 11-10 作者：「正文能不能加粗、变颜色、高亮」——都用 Obsidian 认的写法，在 Obsidian 里直接看 md 也一样：
@@ -1212,6 +1224,13 @@ function inl(src, parent) {
     s = s.slice(m.index + m[0].length);
     if (k === 'code') parent.append(h('code', { text: m[1] }));
     else if (k === 'img') { const src2 = imgSrc(m[2]); parent.append(src2 ? imgEl(m[1], m[2], src2) : m[0]); }
+    else if (k === 'wimg') {
+      const raw = m[1].trim(), rel = raw.includes('/') ? raw : ATT_DIR + '/' + raw;
+      if (/\.(png|jpe?g|gif|webp|bmp|svg|avif)$/i.test(raw)) {
+        const src2 = imgSrc(rel);
+        parent.append(src2 ? imgEl([raw.replace(/^.*\//, ''), m[2]].filter(Boolean).join('|'), rel, src2) : m[0]);
+      } else parent.append(fileEl(m[2] || raw.replace(/^.*\//, ''), rel));
+    }
     else if (k === 'cite') parent.append(citeEl(m[1], m[2]));
     else if (k === 'wl') {
       const p = pageByTitle(m[1]);
@@ -1299,30 +1318,36 @@ function renderBlock(b, lines, self) {
 }
 
 // ═════════════ 目录（浮动：工具行 · Ctrl+F · MAP · 编号文件夹 → 页面 → 当前页小标题 · 标签） ═════════════
+let lastRevealKey = '';
+const focusNoScroll = el => { if (!el) return; try { el.focus({ preventScroll: true }); } catch (e) { el.focus(); } };
 function renderToc() {
   const tocEl = R.toc;
+  const prevTop = tocEl ? tocEl.scrollTop : 0;
   if (tocEl) { tocEl._lbShift = 0; tocEl.style.transform = ''; }
   const keepFind = R.findIn && D.activeElement === R.findIn;
   tocEl.textContent = '';
   tocEl.append(h('h2', { cls: 'lb-visually-hidden', text: 'Wiki 目录' }));
-  // 1101 设计交接包 §4「Wiki」：左栏顶上只留「目录 | 关系图」（下划线分页）+ 新建 + 一条搜索；全部展开 / 全部收起 / 目录首页 / 收起目录收进页头「···」
+  // 1101 设计交接包 §4「Wiki」：左栏顶上只留「目录 | 关系图」（下划线分页）+ 日记 + 新建 + 一条搜索；全部展开 / 全部收起 / 目录首页 / 收起目录收进页头「···」
   const mapTab = PREFS.leftTab === 'map';
   const tab = (key, text) => btn({ cls: 'lbw-ltab' + ((key === 'map') === mapTab ? ' is-on' : ''), data: { ltab: key }, attr: { 'aria-pressed': String((key === 'map') === mapTab) }, text,
     on: { click: () => { PREFS.leftTab = key; saveUi(); renderToc(); } } });
   // 11-10 作者：左栏右上角一个「收起」钮（宽屏 = 整栏收起，左下角留「目录」钮打开；窄屏 = 关抽屉）
   const fold = btn({ cls: 'lbw-lfold', data: { lfold: '1' }, text: '收起', on: { click: () => { if (wrap.classList.contains('is-narrow')) setDrawer(false); else setTocOff(true); } } });
+  const diaryBtn = readOnly ? null : btn({ cls: 'lbw-ldiary', data: { diary: '1' }, text: '日记', on: { click: () => openOrCreateTodayDiary() } });
   tocEl.append(h('div', { cls: 'lbw-ltabs' }, tab('tree', '目录'), tab('map', '关系图'),
-    h('span', { cls: 'lbw-lbtns' }, readOnly ? null : btn({ cls: 'lbw-lnew', on: { click: () => newPageModal() } }, icon('plus'), sr('新页面')), fold)));
+    h('span', { cls: 'lbw-lbtns' }, diaryBtn, readOnly ? null : btn({ cls: 'lbw-lnew', on: { click: () => newPageModal() } }, icon('plus'), sr('新页面')), fold)));
   const fid = nextId('find');
   const nPages = [...PAGES.values()].filter(x => x.role === 'page').length;
   R.findIn = h('input', { cls: 'lbw-find', attr: { id: fid, placeholder: `搜索 ${nPages} 页`, autocomplete: 'off', spellcheck: 'false' } });
   R.findIn.value = UI.find || '';
-  R.findIn.addEventListener('input', () => { UI.find = R.findIn.value ? R.findIn.value : null; renderTree(); });
+  const findX = btn({ cls: 'lbw-findx', data: { findx: '1' }, on: { click: e => { e.preventDefault(); e.stopPropagation(); toggleFind(false); } } }, '×', sr('清空搜索'));
+  findX.hidden = !R.findIn.value;
+  R.findIn.addEventListener('input', () => { UI.find = R.findIn.value ? R.findIn.value : null; findX.hidden = !R.findIn.value; renderTree(); });
   R.findIn.addEventListener('keydown', e => {
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); toggleFind(false); }
     else if (e.key === 'Enter') { e.preventDefault(); const b = R.tree && (R.tree.querySelector('.lbw-tpage[data-page]') || R.tree.querySelector('[data-page]')); const p = b && PAGES.get(b.dataset.page); if (p) openFromFind(p); }
   });
-  tocEl.append(h('label', { cls: 'lbw-findw' }, icon('find'), h('span', { cls: 'lb-visually-hidden', text: '搜标题和正文' }), R.findIn), R.sub);
+  tocEl.append(h('label', { cls: 'lbw-findw' }, icon('find'), h('span', { cls: 'lb-visually-hidden', text: '搜标题和正文' }), R.findIn, findX), R.sub);
   const cur = current();
   if (R.miniGraph) { R.miniGraph.destroy(); R.miniGraph = null; }   // 换页 / 重画：旧图停掉
   if (mapTab) {
@@ -1334,7 +1359,8 @@ function renderToc() {
   R.tree = h('div', { cls: 'lbw-tree' });
   tocEl.append(R.tree);
   renderTree();
-  if (keepFind && R.findIn) { R.findIn.focus(); try { R.findIn.setSelectionRange(R.findIn.value.length, R.findIn.value.length); } catch (e) { console.debug(e); } }
+  if (tocEl && prevTop) tocEl.scrollTop = prevTop;
+  if (keepFind && R.findIn) { focusNoScroll(R.findIn); try { R.findIn.setSelectionRange(R.findIn.value.length, R.findIn.value.length); } catch (e) { console.debug(e); } }
 }
 function markText(s, q) {
   if (!q) return [s];
@@ -1371,23 +1397,25 @@ function renderTree() {
   const hitTitle = p => !q || norm(p.title).includes(q);
   const snip = new Map();
   const hit = p => { if (hitTitle(p)) return true; const s = bodyHit(p, q); if (s) snip.set(p.id, s); return !!s; };
-  const pageRow = (p, fid, depth = 0) => {
+  const mkAdd = (label, fn) => {
+    if (readOnly || q) return null;
+    const el = add(h('span', { cls: 'lbw-tadd', attr: { role: 'button', tabindex: '0' } }), icon('plus'), sr(label));
+    const go = e => { e.stopPropagation(); e.preventDefault(); fn(); };
+    el.addEventListener('click', go); el.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') go(e); });
+    return el;
+  };
+  const pageRow = (p, fid, depth = 0, parId = null) => {
     const kids = depth < 6 ? childrenOf(p) : [];
     const shown = q ? kids.filter(hit) : kids;
-    const subOpen = q ? shown.length > 0 : (PREFS.open && p.id in PREFS.open ? !!PREFS.open[p.id] : (cur === p || (!!cur && parentOf(cur) === p)));
+    const subOpen = q ? shown.length > 0 : (PREFS.open && p.id in PREFS.open ? !!PREFS.open[p.id] : (cur === p || (!!cur && isDescendant(cur.id, p.id))));
     let sw = null;
     if (kids.length) { sw = add(h('span', { cls: 'lbw-tsw' + (subOpen ? ' is-open' : '') }), icon('fold')); sw.addEventListener('click', e => { e.stopPropagation(); setFolderOpen(p.id, !subOpen); }); }
-    let plus = null;
-    if (!readOnly && !q) {
-      plus = add(h('span', { cls: 'lbw-tadd', attr: { role: 'button', tabindex: '0' } }), icon('plus'), sr(isDiary(p) ? '新建今天的日记' : '在这页下面加一页'));
-      const go = e => { e.stopPropagation(); e.preventDefault(); addChild(p); };
-      plus.addEventListener('click', go); plus.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') go(e); });
-    }
-    const row = btn({ cls: 'lbw-trow lbw-tpage' + (sw || plus ? ' has-sub' : '') + (cur === p ? ' is-current' : ''), attr: cur === p ? { 'aria-current': 'page' } : null, data: { page: p.id, fid: fid || null }, on: { click: () => openFromFind(p) } },
+    const plus = mkAdd(isDiary(p) ? '新建今天的日记' : '在这页下面加一页', () => addChild(p));
+    const row = btn({ cls: 'lbw-trow lbw-tpage' + (sw || plus ? ' has-sub' : '') + (cur === p ? ' is-current' : ''), attr: cur === p ? { 'aria-current': 'page' } : null, data: { page: p.id, fid: fid || null, par: parId || null }, on: { click: () => openFromFind(p) } },
       sw, h('span', { cls: 'lbw-tnm' }, markText(p.title, q), snip.get(p.id) ? h('small', { cls: 'lbw-tsnip' }, markText(snip.get(p.id), q)) : null), plus);
-    if (!q && !readOnly && !depth) { bindDrag(row, p.id, fid); bindDrop(row, { pid: p.id, fid }); }
+    if (!q && !readOnly) { bindDrag(row, p.id, fid, parId); bindDrop(row, { pid: p.id, fid, parId }); }
     // 1101：当前页的小标题挪到右栏「本页」，目录里只列页面
-    return [row, kids.length && subOpen ? h('div', { cls: 'lbw-tsubs' }, shown.map(c => pageRow(c, null, depth + 1))) : null];
+    return [row, kids.length && subOpen ? h('div', { cls: 'lbw-tsubs' }, shown.map(c => pageRow(c, null, depth + 1, p.id))) : null];
   };
   let any = 0;
   topics().forEach((t, k) => {
@@ -1397,8 +1425,9 @@ function renderTree() {
     const open = q ? true : folderOpen(t.id);
     const tw = add(h('span', { cls: 'lbw-tw' }), icon('fold'));
     tw.addEventListener('click', e => { e.stopPropagation(); setFolderOpen(t.id, !open); });
+    const fplus = mkAdd(`在「${t.title}」里新建页面`, () => newPageModal({ folderTag: t.index_tag }));
     const row = btn({ cls: 'lbw-trow lbw-tfold' + (open ? ' is-open' : '') + (cur === t ? ' is-current' : ''), attr: cur === t ? { 'aria-current': 'page' } : null, data: { page: t.id }, on: { click: () => goPage(t) } },
-      tw, h('span', { cls: 'lbw-nm' }, markText(t.title, q)), h('span', { cls: 'lbw-c lbw-num', text: String(pagesIn(t).length) }));
+      tw, h('span', { cls: 'lbw-nm' }, markText(t.title, q)), fplus, h('span', { cls: 'lbw-c lbw-num', text: String(pagesIn(t).length) }));
     if (!q && !readOnly) bindDrop(row, { fid: t.id, into: true });
     tree.append(h('div', { cls: 'lbw-tgroup' }, row, open ? list.map(p => pageRow(p, t.id)) : null));
   });
@@ -1408,8 +1437,9 @@ function renderTree() {
     const open = q ? true : folderOpen(looseId);
     const ltw = add(h('span', { cls: 'lbw-tw' }), icon('fold'));
     ltw.addEventListener('click', e => { e.stopPropagation(); setFolderOpen(looseId, !open); });
+    const lplus = mkAdd('在未归类里新建页面', () => newPageModal({ folderTag: '' }));
     const row = btn({ cls: 'lbw-trow lbw-tfold' + (open ? ' is-open' : ''), data: { fold: looseId }, on: { click: () => setFolderOpen(looseId, !open) } },
-      ltw, h('span', { cls: 'lbw-nm', text: '未归类' }), h('span', { cls: 'lbw-c lbw-num', text: String(loose.length) }));
+      ltw, h('span', { cls: 'lbw-nm', text: '未归类' }), lplus, h('span', { cls: 'lbw-c lbw-num', text: String(loose.length) }));
     if (!q && !readOnly) bindDrop(row, { fid: null, into: true });
     tree.append(h('div', { cls: 'lbw-tgroup' }, row, open ? loose.map(p => pageRow(p, null)) : null));
   }
@@ -1423,7 +1453,8 @@ function renderTree() {
   }
   if (!PAGES.size) tree.append(h('p', { cls: 'lbw-tnone', text: readOnly ? '还没有页面' : '还没有页面：点上面的 ＋ 新建' }));
   spyHeads();
-  revealCurrent();
+  const rk = `${UI.view}:${UI.id || UI.tag || ''}`;
+  if (rk !== lastRevealKey) { lastRevealKey = rk; revealCurrent(); }
 }
 // 当前页那一行滚进目录可见范围（只动目录自己的 scrollTop，不带着外层一起滚）
 function revealCurrent() {
@@ -1505,7 +1536,6 @@ function pinToc() {
 function fitToc() { const sc = LB.scroller(); if (sc && sc.clientHeight > 200) R.toc.style.maxHeight = (sc.clientHeight - 40) + 'px'; }
 function openFromFind(p) {
   const q = UI.find == null ? '' : norm(UI.find);
-  if (UI.find != null) UI.find = null;
   goPage(p);
   if (q && !norm(p.title).includes(q)) {   // 正文里搜到的：滚到那一段，闪一下
     const blk = [...R.center.querySelectorAll('.lbw-blk')].find(b => norm(b.textContent).includes(q));
@@ -1517,7 +1547,7 @@ function toggleFind(force) {
   UI.find = on ? (UI.find ?? '') : null;
   if (on) { setTocOff(false); setDrawer(true); if (PREFS.leftTab === 'map') { PREFS.leftTab = 'tree'; saveUi(); } }
   renderToc();
-  if (on && R.findIn) { R.findIn.focus(); R.findIn.select?.(); }
+  if (on && R.findIn) { focusNoScroll(R.findIn); R.findIn.select?.(); }
 }
 // 整栏收起 / 打开目录（记住）；窄屏还是底部抽屉
 function setTocOff(off) {
@@ -1544,45 +1574,82 @@ function scrollToHead(line) {
 // 目录里拖页：同一个文件夹里 = 排顺序；拖到别的文件夹的页上 / 文件夹名上 = 挪进那个文件夹；拖到「未归类」= 拿出文件夹
 // （10-31：以前只能同文件夹内排，拖到当前页的小标题或别处就没反应；落点加大、插入线加粗）
 function clearDrop() { for (const n of R.toc.querySelectorAll('.is-drop-before, .is-drop-after, .is-drop-in')) n.classList.remove('is-drop-before', 'is-drop-after', 'is-drop-in'); }
-function bindDrag(row, pid, fid) {
+function bindDrag(row, pid, fid, parId = null) {
   row.setAttribute('draggable', 'true');
   row.addEventListener('dragstart', ev => {
-    UI.drag = { pid, fid: fid || null }; row.classList.add('is-dragging');
+    UI.drag = { pid, fid: fid || null, parId: parId || null }; row.classList.add('is-dragging');
     try { if (ev.dataTransfer) { ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', pid); } } catch (e) { console.debug(e); }
   });
   row.addEventListener('dragend', () => { UI.drag = null; row.classList.remove('is-dragging'); clearDrop(); });
 }
-function bindDrop(row, { pid = null, fid = null, into = false, after = false }) {
+function bindDrop(row, { pid = null, fid = null, parId = null, into = false, after = false }) {
   row.addEventListener('dragover', ev => {
-    const d = UI.drag; if (!d || (pid && d.pid === pid && d.fid === (fid || null))) return;
+    const d = UI.drag;
+    if (!d || (pid && d.pid === pid && (d.fid || null) === (fid || null) && (d.parId || null) === (parId || null))) return;
+    if (parId && (d.pid === parId || isDescendant(parId, d.pid))) return;
     ev.preventDefault(); ev.stopPropagation();
     clearDrop();
     if (into) { row.classList.add('is-drop-in'); return; }
     const b = row.getBoundingClientRect();
+    const canNest = pid && d.pid !== pid && !isDescendant(pid, d.pid);
+    if (canNest && (ev.altKey || (b.height > 0 && (ev.clientY - b.top) / b.height >= 0.28 && (ev.clientY - b.top) / b.height <= 0.72))) {
+      row.classList.add('is-drop-in'); return;
+    }
     row.classList.add(!after && ev.clientY < b.top + b.height / 2 ? 'is-drop-before' : 'is-drop-after');
+  });
+  row.addEventListener('dragleave', ev => {
+    if (ev && ev.relatedTarget && typeof row.contains === 'function' && row.contains(ev.relatedTarget)) return;
+    row.classList.remove('is-drop-before', 'is-drop-after', 'is-drop-in');
   });
   row.addEventListener('drop', ev => {
     const d = UI.drag; UI.drag = null;
     const before = row.classList.contains('is-drop-before');
+    const asChild = !into && !!pid && row.classList.contains('is-drop-in');
     clearDrop();
     if (!d) return;
     ev.preventDefault(); ev.stopPropagation();
-    movePage(d.pid, d.fid, fid || null, into ? null : pid, before);
+    movePage(d.pid, d.fid, fid || null, into ? null : pid, before, { fromParId: d.parId, toParId: asChild ? pid : (into ? null : parId), nest: asChild });
   });
 }
-function movePage(pid, fromFid, toFid, targetId, before) {
+function movePage(pid, fromFid, toFid, targetId, before, opts = {}) {
+  const { fromParId = null, toParId = null, nest = false } = opts;
   const p = PAGES.get(pid); if (!p || readOnly) return;
-  if (fromFid === toFid) { if (toFid) moveInFolder(toFid, pid, targetId, before); return; }   // 未归类里按修改时间排，不用排
+  if (nest && targetId) {
+    const par = PAGES.get(targetId); if (!par || par === p || isDescendant(targetId, pid)) return;
+    if (busyPage(p) || busyPage(par)) { LB.say('这一页正在恢复 / 删除，好了再拖', { kind: 'warn' }); renderToc(); return; }
+    const tags = [...p.tags.filter(t => !t.startsWith(SUB_PFX) && !IDX.catTags.has(t)), SUB_PFX + par.id];
+    mutate(p, n => { n.tags = tags; }, { note: `放到《${par.title}》下面` });
+    PREFS.open = { ...(PREFS.open || {}), [par.id]: true }; saveUi();
+    LB.say(`《${p.title}》放到了《${par.title}》下面`, { kind: 'ok' });
+    renderToc();
+    if (!ED && current() === p) renderKeepScroll();
+    return;
+  }
+  if (toParId) {
+    const par = PAGES.get(toParId); if (!par || par === p || isDescendant(toParId, pid)) return;
+    if (fromParId === toParId) { moveInParent(toParId, pid, targetId, before); return; }
+    if (busyPage(p) || busyPage(par)) { LB.say('这一页正在恢复 / 删除，好了再拖', { kind: 'warn' }); renderToc(); return; }
+    const tags = [...p.tags.filter(t => !t.startsWith(SUB_PFX) && !IDX.catTags.has(t)), SUB_PFX + par.id];
+    mutate(p, n => { n.tags = tags; }, { note: `放到《${par.title}》下面` });
+    moveInParent(par.id, pid, targetId, before, { quiet: true });
+    PREFS.open = { ...(PREFS.open || {}), [par.id]: true }; saveUi();
+    LB.say(`《${p.title}》放到了《${par.title}》下面`, { kind: 'ok' });
+    renderToc();
+    if (!ED && current() === p) renderKeepScroll();
+    return;
+  }
+  if (!fromParId && fromFid === toFid) { if (toFid) moveInFolder(toFid, pid, targetId, before); return; }   // 未归类里按修改时间排，不用排
   const from = fromFid ? PAGES.get(fromFid) : null, to = toFid ? PAGES.get(toFid) : null;
   if (busyPage(p) || (to && busyPage(to))) { LB.say('这一页正在恢复 / 删除，好了再拖', { kind: 'warn' }); renderToc(); return; }
-  let tags = p.tags.filter(t => !from || t !== from.index_tag);
-  if (!to) tags = tags.filter(t => !IDX.catTags.has(t));   // 拖到未归类 = 拿出所有文件夹
+  let tags = p.tags.filter(t => !t.startsWith(SUB_PFX) && (!from || t !== from.index_tag));
+  if (!to) tags = tags.filter(t => !IDX.catTags.has(t));   // 拖到未归类 = 拿出所有文件夹与上级页
   if (to && !tags.includes(to.index_tag)) tags = [...tags, to.index_tag];
   mutate(p, n => { n.tags = tags; }, { note: to ? `挪到「${to.title}」` : '拿出文件夹' });
   if (to) moveInFolder(to.id, pid, targetId, before, { quiet: true });
   if (from && foldersOf(p).includes(from)) LB.say(`《${p.title}》正文里写了 #${from.index_tag}，所以还在「${from.title}」里`, { kind: 'warn' });
   else LB.say(to ? `《${p.title}》挪到了「${to.title}」` : `《${p.title}》放回了未归类`, { kind: 'ok' });
   if (to && !folderOpen(to.id)) PREFS.open = { ...(PREFS.open || {}), [to.id]: true };
+  if (!to && fromParId) { PREFS.open = { ...(PREFS.open || {}), [looseId]: true }; saveUi(); }
   renderToc();
   if (!ED && (current() === p || current() === from || current() === to)) renderKeepScroll();
 }
@@ -1595,6 +1662,16 @@ function moveInFolder(fid, pid, targetId, before, { quiet = false } = {}) {
   mutate(t, n => { n.order = ids; }, { note: '调整顺序' });
   if (quiet) return;
   renderToc(); if (UI.view === 'page' && UI.id === fid && !ED) renderCenter();
+}
+function moveInParent(parId, pid, targetId, before, { quiet = false } = {}) {
+  const par = PAGES.get(parId); if (!par || readOnly) return;
+  const ids = childrenOf(par).map(c => c.id).filter(id => id !== pid);
+  let at = targetId ? ids.indexOf(targetId) : -1; if (at < 0) at = ids.length; else if (!before) at++;
+  ids.splice(at, 0, pid);
+  if (busyPage(par)) { LB.say('这一页正在恢复 / 删除，好了再拖', { kind: 'warn' }); renderToc(); return; }
+  mutate(par, n => { n.order = ids; }, { note: '调整子页顺序' });
+  if (quiet) return;
+  renderToc();
 }
 
 // ═════════════ 关系图（10-29 作者：照 Quartz 的 graph 组件——力导向、会动、可拖、可缩放、悬停高亮邻居；不用外部库） ═════════════
@@ -1612,7 +1689,7 @@ function moveInFolder(fid, pid, targetId, before, { quiet = false } = {}) {
 function relations(p) {
   const out = new Map();
   const put = (q, why) => { if (q !== p && q.role === 'page') { const w = out.get(q.id) || []; w.push(why); out.set(q.id, w); } };
-  for (const t of p._allTags) if (!IDX.catTags.has(t)) for (const q of IDX.byTag.get(t) || []) put(q, 'tag');
+  for (const t of p._allTags) if (!IDX.catTags.has(t) && !t.startsWith(SUB_PFX)) for (const q of IDX.byTag.get(t) || []) put(q, 'tag');
   for (const id of p._cites) for (const q of citedBy(id)) put(q, 'cite');
   return out;
 }
@@ -1869,6 +1946,11 @@ function localGraphData(cur) {
   const nodes = new Map([[cur.id, gnode(cur, nos)]]), links = [], seen = new Set();
   const link = (a, b, dashed) => { const k = a < b ? a + '|' + b : b + '|' + a; if (a === b || seen.has(k)) return; seen.add(k); links.push({ source: a, target: b, dashed }); };
   for (const hb of hubs) { nodes.set(hb.id, gnode(hb, nos)); for (const q of pagesIn(hb)) { if (!nodes.has(q.id)) nodes.set(q.id, gnode(q, nos)); link(hb.id, q.id, false); } }
+  if (cur.role === 'page') {
+    const par = parentOf(cur);
+    if (par) { if (!nodes.has(par.id)) nodes.set(par.id, gnode(par, nos)); link(par.id, cur.id, false); }
+    for (const c of childrenOf(cur)) { if (!nodes.has(c.id)) nodes.set(c.id, gnode(c, nos)); link(cur.id, c.id, false); }
+  }
   const also = new Set();
   if (cur.role === 'page') for (const [id] of relations(cur)) { const q = PAGES.get(id); if (!q) continue; also.add(id); if (!nodes.has(id)) nodes.set(id, gnode(q, nos)); link(cur.id, id, true); }
   return { nodes: [...nodes.values()], links, also };
@@ -1878,6 +1960,11 @@ function globalGraphData() {
   const nodes = new Map(), links = [];
   for (const t of topics()) { nodes.set(t.id, gnode(t, nos)); for (const p of pagesIn(t)) { if (!nodes.has(p.id)) nodes.set(p.id, gnode(p, nos)); links.push({ source: t.id, target: p.id }); } }
   for (const p of loosePages()) nodes.set(p.id, gnode(p, nos));
+  for (const p of PAGES.values()) if (p.role === 'page') {
+    if (!nodes.has(p.id)) nodes.set(p.id, gnode(p, nos));
+    const par = parentOf(p);
+    if (par) { if (!nodes.has(par.id)) nodes.set(par.id, gnode(par, nos)); links.push({ source: par.id, target: p.id }); }
+  }
   const pages = [...PAGES.values()].filter(p => p.role === 'page' && nodes.has(p.id));
   const keys = pages.map(citeKeys);
   for (let i = 0; i < pages.length; i++) for (let j = i + 1; j < pages.length; j++) {
@@ -2250,7 +2337,7 @@ function reshape(E) {
   E.el.classList.toggle('is-li', E.kind === 'li' || E.kind === 'task');
   E.el.classList.toggle('is-raw', E.kind === 'raw');
   paintLevel(E);
-  E.ta.focus(); try { E.ta.setSelectionRange(a, b); } catch (e) { console.debug(e); }
+  focusNoScroll(E.ta); try { E.ta.setSelectionRange(a, b); } catch (e) { console.debug(e); }
   autoGrow(E.ta);
 }
 // openEditor(i)：改第 i 块；openEditor(-1, caret, true, {at, kind, pre, text})：在第 at 行插一块新的（不给 at = 页尾）
@@ -2333,7 +2420,7 @@ function openEditor(i, caret = null, isNew = false, ins = null) {
     closePop(); commitEditor(true);
   }, 120));
   paintLevel(E);
-  autoGrow(ta); ta.focus();
+  autoGrow(ta); focusNoScroll(ta);
   let pos = ta.value.length;
   if (isNew && shape.text != null) pos = Math.min(Number(caret) || 0, ta.value.length);
   else if (caret != null) pos = Math.min(toDisplay({ ...E, cites: new Map(E.cites), citeOf: new Map(E.citeOf) }, src.slice(0, caret)).length, ta.value.length);
@@ -2351,7 +2438,7 @@ function replaceRange(ta, text, a, b) {
 // 换掉框里 [a, b) 这一截：优先走 execCommand('insertText')，这样 Ctrl+Z 能撤回（setRangeText 不进框自己的撤销栈）
 function replaceSel(ta, text, a, b) {
   try {
-    ta.focus(); ta.setSelectionRange(a, b);
+    focusNoScroll(ta); ta.setSelectionRange(a, b);
     if (text && typeof D.execCommand === 'function' && D.execCommand('insertText', false, text) && ta.value.slice(a, a + text.length) === text) return;
   } catch (e) { console.debug(e); }
   replaceRange(ta, text, a, b);
@@ -2394,11 +2481,13 @@ function clearSel(ta) {
   ta.setSelectionRange(a, a + out.length);
   autoGrow(ta);
 }
-// 工具条 / Ctrl+Alt+0–4：换这一块的样子（只换记号，字不动）
+// 工具条 / Ctrl+Alt+0–4：换这一块的样子（只换记号，字不动；再点当前已选中的样式 = 切回普通段落）
 function setLevel(ta, lv) {
   const E = ED; if (!E || E.ta !== ta) return;
   const n = Number(lv);
-  if (lv === 'ul') Object.assign(E, { kind: 'li', ord: false, pre: E.ind + '- ' });
+  const same = (lv === 'ul' && E.kind === 'li' && !E.ord) || (lv === 'task' && E.kind === 'task') || (n >= 1 && n <= 4 && E.kind === 'h' && E.lv === n);
+  if (same) Object.assign(E, { kind: 'p', pre: '', ind: '' });
+  else if (lv === 'ul') Object.assign(E, { kind: 'li', ord: false, pre: E.ind + '- ' });
   else if (lv === 'task') Object.assign(E, { kind: 'task', done: false, pre: E.ind + '- [ ] ' });
   else if (n >= 1 && n <= 4) Object.assign(E, { kind: 'h', lv: n, pre: '#'.repeat(n) + ' ', hn: '' });
   else Object.assign(E, { kind: E.kind === 'raw' ? 'raw' : 'p', pre: '', ind: '' });
@@ -2543,7 +2632,12 @@ function indentLines(ta, dir) {
   try { ta.setSelectionRange(a + sa, b + sb); } catch (e) { console.debug(e); }
 }
 function toggleTask(p, line) {
-  if (ED && ED.p === p) { commitEditor(true); return; }   // 先存好正在改的那一段（行号会变），再勾
+  if (ED && ED.p === p) {
+    const n0 = p.body.split('\n').length, edEnd = ED.e;
+    commitEditor(false);
+    const delta = p.body.split('\n').length - n0;
+    if (line >= edEnd) line += delta;
+  }
   if (busyPage(p)) return;
   mutate(p, n => {
     const lines = n.body.split('\n');
@@ -2567,6 +2661,17 @@ function suggest(ta) {
   const before = ta.value.slice(0, selStart(ta));
   const gm = /(^|[\s（(，。：:；])(gh:|(?:https?:\/\/)?(?:www\.)?github\.com\/)([\w.\-\/]*)$/i.exec(before);
   if (gm) { const g = ghSuggest(ta, gm); return showPop(ta, before, g.list, g.head, g.from, 'Enter 插入链接'); }
+  const wm = /(?<!\!)\[\[([^\]|\n]*)$/.exec(before);
+  if (wm) {
+    const cur = ED ? ED.p : current(), q = norm(wm[1]);
+    let list = [...PAGES.values()].filter(p => p !== cur && (!q || norm(p.title).includes(q)))
+      .sort((a, b) => (a.role !== b.role ? (a.role === 'page' ? -1 : 1) : cmpStr(b.updated || '', a.updated || '')))
+      .slice(0, 6)
+      .map(p => ({ pageTitle: p.title, title: p.title, sub: p.role === 'topic' ? '文件夹' : (foldersOf(p)[0]?.title || (parentOf(p) ? `《${parentOf(p).title}》下` : '未归类')) }));
+    if (!list.length) list = [{ title: '没有匹配的 Wiki 页面', sub: '', off: true }];
+    return showPop(ta, before, list, [h('span', { cls: 'lbw-kick', text: 'WIKI' }), h('span', { cls: 'lbw-cap', text: '链接到另一页' }), wm[1] ? h('span', { cls: 'lbw-q', text: '[[' + wm[1] }) : null],
+      wm.index, 'Enter 插入双链');
+  }
   const m = /(^|[\s（(，。：:；])@([^\s@]*)$/.exec(before);
   if (!m) { closePop(); return; }
   const cur = ED ? ED.p : current(), q = m[2];
@@ -2602,10 +2707,16 @@ function popKey(ev) {
 }
 function pickPop(k) {
   const x = POP.items[k], ta = POP.ta; if (!x || x.off || !ta) return;
-  if (x.gh) { replaceRange(ta, x.gh + ' ', POP.from, selStart(ta)); closePop(); autoGrow(ta); ta.focus(); return; }
+  if (x.gh) { replaceRange(ta, x.gh + ' ', POP.from, selStart(ta)); closePop(); autoGrow(ta); focusNoScroll(ta); return; }
+  if (x.pageTitle) {
+    const after = ta.value.slice(selStart(ta));
+    const end = after.startsWith(']]') ? selStart(ta) + 2 : selStart(ta);
+    replaceRange(ta, `[[${x.pageTitle}]]`, POP.from, end);
+    closePop(); autoGrow(ta); focusNoScroll(ta); return;
+  }
   const ref = ED && ED.ta === ta ? citeToken(ED, x.id) : 'lwa:' + x.id;   // 编辑框里显示短号 @1，存的时候换回完整 id
   replaceRange(ta, `[${x.title}](${ref}) — `, POP.from, selStart(ta));
-  closePop(); autoGrow(ta); ta.focus();
+  closePop(); autoGrow(ta); focusNoScroll(ta);
 }
 
 // ═════════════ 附件：贴图 / 拖进来 / 工具条选文件 → pwiki attach（单一写盘口） ═════════════
@@ -2708,7 +2819,7 @@ async function wcall(op, opts = {}) {
   return p.wikiCall(op, opts);
 }
 const NOT_SAVED = '没保存上，内容还在，可重试：';
-const stateOf = p => ({ title: p.title, tags: [...p.tags], body: p.body, ...(p.role === 'topic' ? { order: [...(p.order || [])] } : {}) });
+const stateOf = p => ({ title: p.title, tags: [...p.tags], body: p.body, ...(p.role === 'topic' || (p.order && p.order.length) ? { order: [...(p.order || [])] } : {}) });
 // 10-31：只有「整页换掉」的操作（恢复 / 删除）锁页（_hard）；普通保存在后台排队、不锁——以前每存一次这页就只读 1.5 秒，Enter 下一段要干等
 const busyPage = p => !!p && (p._hard || 0) > 0;
 const savingPage = p => !!p && (p._ops || 0) > 0;
@@ -2746,7 +2857,7 @@ function paintLock(p) {
 // ② ③ 带内容的改动的唯一入口：change(next) 在「这一页现在的样子 + 用户编辑框里还没提交的字」上改；
 // 页面没在「整页换掉」就照改、排一次保存（10-31 起普通保存不锁页）；在换的话进草稿（不丢）。每次改之前的样子记进撤销栈（Ctrl+Z）
 const UNDO = new Map();
-function pushUndo(p) { const st = UNDO.get(p.id) || []; st.push({ title: p.title, tags: [...p.tags], body: p.body, ...(p.role === 'topic' ? { order: [...(p.order || [])] } : {}) }); if (st.length > 60) st.shift(); UNDO.set(p.id, st); }
+function pushUndo(p) { const st = UNDO.get(p.id) || []; st.push({ title: p.title, tags: [...p.tags], body: p.body, ...(p.role === 'topic' || (p.order && p.order.length) ? { order: [...(p.order || [])] } : {}) }); if (st.length > 60) st.shift(); UNDO.set(p.id, st); }
 function undoPage(p) {
   const st = p && UNDO.get(p.id);
   if (!st || !st.length) { LB.say('没有可以撤销的了（更早的改动在「历史」里）'); return; }
@@ -2849,7 +2960,7 @@ function overwrite(id) {
   if (ED && ED.p === p) { const typed = intendedBody(p); closeEditor(); if (typed !== p.body) body = typed; }
   const box = liveSrc(p);
   if (box) { if (!box.readOnly && box.value !== p.body) body = box.value; box._lbDead = true; }
-  p.title = d.title ?? p.title; p.tags = [...(d.tags || p.tags)]; p.body = body; if (p.role === 'topic' && d.order) p.order = [...d.order];
+  p.title = d.title ?? p.title; p.tags = [...(d.tags || p.tags)]; p.body = body; if (d.order) p.order = [...d.order];
   derive(p); reindex();
   saveNow(p, { note: d.conflict ? '用没保存上的改动覆盖' : '', fromDraft: d });
   if (current() === p) renderKeepScroll();
@@ -2931,6 +3042,7 @@ function renderSide() {
   wrap.classList.toggle('has-side', on);
   if (R.histBtn) R.histBtn.classList.toggle('is-on', !!H);
   side.hidden = !on; side.textContent = '';
+  placeDrawers();
   if (T) { renderTrashSide(side); return; }
   if (!H) return;
   const p = PAGES.get(H.id);
@@ -3267,6 +3379,35 @@ function placeDock() {
   d.style.width = w + 'px';
   placeFixed(d, Math.max(8, (col.left || 0) + ((col.width || w) - w) / 2), Math.max((vb.top || 0) + 8, (vb.bottom || 800) - (d.offsetHeight || 220) - 14));
 }
+// 分屏开原文格时（右半屏是收藏阅读区），中等宽度的历史抽屉和窄屏的底部目录抽屉只盖住 Wiki 自己这一格，不遮右边的原文
+function placeDrawers() {
+  if (!R.side || !R.toc || !R.scrim) return;
+  const wb = wrap.getBoundingClientRect();
+  if (!wb || wb.width <= 0) return;
+  const sc = LB.scroller(), sb = sc ? sc.getBoundingClientRect() : null;
+  const top = sb && sb.height > 0 ? sb.top : 0;
+  const bot = sb && sb.height > 0 ? sb.bottom : ((WIN && WIN.innerHeight) || 800);
+  if (wrap.classList.contains('is-mid') && !R.side.hidden) {
+    const w = Math.min(400, Math.round(wb.width));
+    R.side.style.right = 'auto'; R.side.style.bottom = 'auto';
+    R.side.style.width = w + 'px'; R.side.style.height = Math.max(120, Math.round(bot - top)) + 'px';
+    placeFixed(R.side, Math.round(wb.right - w), Math.round(top));
+  } else {
+    R.side.style.left = R.side.style.top = R.side.style.right = R.side.style.bottom = R.side.style.width = R.side.style.height = '';
+  }
+  if (wrap.classList.contains('is-narrow') && UI.drawer) {
+    const w = Math.round(wb.width), hgt = Math.max(120, Math.round(bot - top));
+    R.toc.style.right = 'auto'; R.toc.style.bottom = 'auto'; R.toc.style.width = w + 'px';
+    const th = R.toc.offsetHeight || Math.round(hgt * 0.6);
+    placeFixed(R.toc, Math.round(wb.left), Math.round(bot - th));
+    R.scrim.style.right = 'auto'; R.scrim.style.bottom = 'auto';
+    R.scrim.style.width = w + 'px'; R.scrim.style.height = hgt + 'px';
+    placeFixed(R.scrim, Math.round(wb.left), Math.round(top));
+  } else {
+    R.toc.style.left = R.toc.style.top = R.toc.style.right = R.toc.style.bottom = R.toc.style.width = '';
+    R.scrim.style.left = R.scrim.style.top = R.scrim.style.right = R.scrim.style.bottom = R.scrim.style.width = R.scrim.style.height = '';
+  }
+}
 // ═════════════ 按我的思路搭框架（10-31 第二块，作者：「我给一段文字，但我有我的思路，ai 根据我的思路，把资料、wiki 框架配齐」） ═════════════
 // 右侧栏：写思路 → AI 出计划（每节标题 + 去收藏里搜什么）→ 用户改 / 删 / 加节 → 「按这个去收藏里找」：每节用问收藏同一套检索，
 // 模型只许引候选编号、每条带一句原帖原话（后端核对，对不上的标出来）；用户写的字不动，只往节下补，相反的说法单独一小节 →
@@ -3374,7 +3515,7 @@ function newPageModal(opts = {}) {
   if (readOnly) return;
   closePop(); closeModal();
   const cur = current();
-  const inherit = cur ? (cur.role === 'topic' ? cur.index_tag : foldersOf(cur)[0]?.index_tag || '') : '';
+  const inherit = opts.folderTag !== undefined ? opts.folderTag : (cur ? (cur.role === 'topic' ? cur.index_tag : foldersOf(cur)[0]?.index_tag || '') : '');
   const par = opts.parent || null;
   const tin = h('input', { attr: { type: 'text', name: 'ptitle', placeholder: opts.folder ? '例如：做饭' : '例如：住宿偏好' } });
   const sel = opts.folder || par ? null : h('select', { attr: { name: 'cat' } }, h('option', { attr: { value: '' }, text: '先不归类' }),
@@ -3395,7 +3536,7 @@ function newPageModal(opts = {}) {
   form.onsubmit = async e => {
     e?.preventDefault?.();
     if (busy) return;
-    const title = tin.value.trim(); if (!title) { tin.focus(); return; }
+    const title = tin.value.trim(); if (!title) { focusNoScroll(tin); return; }
     const exist = pageByTitle(title);
     if (exist) { LB.say(`已经有「${title}」了，直接打开`); closeModal(); goPage(exist); return; }
     const args = [title];
@@ -3408,11 +3549,13 @@ function newPageModal(opts = {}) {
       const r = await wcall('create', { args });
       done(); closeModal();
       if (par) { PREFS.open = { ...(PREFS.open || {}), [par.id]: true }; saveUi(); }
+      else if (!opts.folder && !(sel && sel.value)) { PREFS.open = { ...(PREFS.open || {}), [looseId]: true }; saveUi(); }
+      else if (!opts.folder && sel && sel.value) { const ft = topics().find(t => t.index_tag === sel.value); if (ft) { PREFS.open = { ...(PREFS.open || {}), [ft.id]: true }; saveUi(); } }
       landNew(r);
     } catch (err) { done(); busy = false; LB.say((opts.folder ? '文件夹没建上：' : '页面没建上：') + errText(err), { kind: 'error' }); }
   };
   R.layer.append(bg);
-  tin.focus();
+  focusNoScroll(tin);
 }
 function landNew(r) {
   const pg = r && r.page;
@@ -3424,14 +3567,46 @@ function landNew(r) {
   goPage(p);
   if (p.body) openEditor(0); else openEditor(-1, null, true);   // 新文件夹也直接能写（10-31：以前焦点丢了要再点一下）
 }
-// 1106：目录里页面右边的 ＋ = 在这页下面加一页；「日记」直接用今天的日期当标题（今天已经写过 = 打开那篇）
+// 左栏一键「日记」：有今天的日记就直接打开并落光标；没有就在「未归类」里一步建好「日记 MM-DD」直接写，不弹窗
+function findTodayDiary() {
+  const md = todayMmDd(), full = today();
+  const candidates = new Set([`日记 ${md}`, `日记-${md}`, `日记${md}`, `日记 ${full}`, full]);
+  for (const p of PAGES.values()) {
+    if (p.role === 'page' && !parentOf(p) && candidates.has(String(p.title || '').trim())) return p;
+  }
+  for (const p of PAGES.values()) {
+    if (p.role === 'page' && candidates.has(String(p.title || '').trim())) return p;
+  }
+  return null;
+}
+let diaryBusy = false;
+async function openOrCreateTodayDiary() {
+  if (readOnly || diaryBusy) return;
+  const hit = findTodayDiary();
+  if (hit) {
+    if (!foldersOf(hit).length && !parentOf(hit)) { PREFS.open = { ...(PREFS.open || {}), [looseId]: true }; saveUi(); }
+    goPage(hit);
+    const blocks = parseBlocks(hit.body).blocks;
+    if (blocks.length) openEditor(blocks.length - 1); else openEditor(-1, null, true);
+    return;
+  }
+  const title = `日记 ${todayMmDd()}`;
+  diaryBusy = true;
+  try {
+    const r = await wcall('create', { args: [title] });
+    PREFS.open = { ...(PREFS.open || {}), [looseId]: true }; saveUi();
+    landNew(r);
+  } catch (err) { LB.say('日记没建上：' + errText(err), { kind: 'error' }); }
+  finally { diaryBusy = false; }
+}
+// 1106：目录里页面右边的 ＋ = 在这页下面加一页；整本「日记」总页才直接用今天的日期当标题
 async function addChild(par) {
   if (readOnly || !par) return;
   if (!isDiary(par)) { newPageModal({ parent: par }); return; }
-  const d = today();
-  const mine = childrenOf(par).find(c => c.title === d || c.title.startsWith(d + ' '));
+  const md = `日记 ${todayMmDd()}`, d = today();
+  const mine = childrenOf(par).find(c => c.title === md || c.title === d || c.title.startsWith(d + ' '));
   if (mine) { goPage(mine); LB.say(`今天的日记已经有了，打开《${mine.title}》`); return; }
-  const title = pageByTitle(d) ? `${d} ${par.title}` : d;
+  const title = !pageByTitle(md) ? md : (pageByTitle(d) ? `${d} ${par.title}` : d);
   if (pageByTitle(title)) { goPage(pageByTitle(title)); return; }
   try {
     const r = await wcall('create', { args: [title, '--tag', SUB_PFX + par.id] });
@@ -3561,7 +3736,7 @@ R.center.addEventListener('mouseup', () => setTimeout(showSelAi, 0));
 R.center.addEventListener('keyup', e => { if (e.shiftKey) showSelAi(); });
 LB.listen('wiki-selai', D, 'mousedown', e => { if (R.selAi && e.target !== R.selAi) hideSelAi(); });
 // 目录跟着读到哪（滚动时每帧最多算一次）
-{ const sc = LB.scroller(); let spyQ = 0; if (sc) LB.listen('wiki-spy', sc, 'scroll', () => { if (spyQ) return; spyQ = 1; (WIN && WIN.requestAnimationFrame ? WIN.requestAnimationFrame : f => setTimeout(f, 16))(() => { spyQ = 0; spyHeads(); pinToc(); placeDock(); }); }, { passive: true }); }
+{ const sc = LB.scroller(); let spyQ = 0; if (sc) LB.listen('wiki-spy', sc, 'scroll', () => { if (spyQ) return; spyQ = 1; (WIN && WIN.requestAnimationFrame ? WIN.requestAnimationFrame : f => setTimeout(f, 16))(() => { spyQ = 0; spyHeads(); pinToc(); placeDock(); placeDrawers(); }); }, { passive: true }); }
 // 登记这一版 DOM（§5.1 / §5.9）：catalog-data 变了只换收藏（引用编号 / 缺失标记）；Dataview 重跑时按磁盘签名看 PersonalWiki 有没有变
 LB.keep(wrap, { version: await LB.data.version(), update: async () => { await loadItems(); if (!ED && !(UI.src && R.srcEd && D.activeElement === R.srcEd)) { const sc = LB.scroller(), top = sc ? sc.scrollTop : 0; renderCenter(); if (sc) sc.scrollTop = top; } },
   onReuse: () => { paintWidth(); for (const g of GRAPHS) g.resume(); refresh().catch(e => console.debug('[lb] wiki refresh', e)); } });

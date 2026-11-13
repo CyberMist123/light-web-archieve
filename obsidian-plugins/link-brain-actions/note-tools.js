@@ -8,7 +8,8 @@
 // 插件 onload 里 require(...)(obsidian, plugin).attach()，实例在 plugin.noteTools。
 'use strict';
 
-const VIS = 'Web/Xiaohongshu/';
+const VIS_DIRS = ['Web/Xiaohongshu/', 'Web/Bilibili/'];
+const inVisDir = rel => VIS_DIRS.some(d => String(rel || '').startsWith(d));
 const CONTENT_START = '<!-- link-brain:content:start -->';
 const CONTENT_END = '<!-- link-brain:content:end -->';
 const COMMENTS_START = '<!-- link-brain:comments:start -->';
@@ -24,7 +25,7 @@ const ISSUE_TEXT = {
   ANNOTATE_BLOCK_MISSING: '底部的批注块没了',
 };
 const SNAP_REASON = { restore: '恢复前', undo: '撤销前', render: '重渲前', heal: '自愈前' };
-const SOURCE_OF_PREFIX = { xhs: 'xiaohongshu' };
+const SOURCE_OF_PREFIX = { xhs: 'xiaohongshu', bili: 'bilibili' };
 
 const FM_RE = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/;
 const ITEM_ID_RE = /^link_brain:[ \t]*\r?\n(?:[ \t]+.*\r?\n)*?[ \t]+item_id:[ \t]*([^\s#]+)/m;
@@ -109,7 +110,7 @@ module.exports = (obsidian, plugin, deps = {}) => {
     const inRoot = !pre || file.path.startsWith(pre);
     const rel = inRoot ? file.path.slice(pre.length) : file.path;
     if (iid) return { itemId: String(iid), file, rel };
-    if (inRoot && rel.startsWith(VIS)) return { itemId: null, file, rel };
+    if (inRoot && inVisDir(rel)) return { itemId: null, file, rel };
     return null;
   }
   function objectRelOf(itemId) {
@@ -336,6 +337,11 @@ module.exports = (obsidian, plugin, deps = {}) => {
     const ws = app().workspace;
     const view = ws.activeLeaf && ws.activeLeaf.view;
     if (!view || !view.file || (typeof view.getMode === 'function' && view.getMode() !== 'preview')) return;
+    const vc = view.containerEl;
+    if (vc && ((vc.classList && vc.classList.contains('lb-source-reader')) || (typeof vc.closest === 'function' && vc.closest('.lb-source-reader')))) return;
+    let mLeaves = [];
+    try { mLeaves = ws.getLeavesOfType?.('markdown') || []; } catch {}
+    if (mLeaves.some(l => { const r = l && l.lbArchiveReader; return r === ws.activeLeaf || (r && r.lbArchiveCompare === ws.activeLeaf); })) return;
     if (!itemOf(view.file)) return;
     try { e.preventDefault(); } catch {}
     plugin.openLibraryPage('catalog', ws.activeLeaf).catch?.(err => plugin.notify('目录没打开：' + ((err && err.message) || err), { kind: 'error' }));
@@ -354,7 +360,7 @@ module.exports = (obsidian, plugin, deps = {}) => {
     if (!el || !el.querySelectorAll) return;
     const sp = (ctx && ctx.sourcePath) || '';
     const ok = !!(ctx && ctx.frontmatter && ctx.frontmatter.link_brain && ctx.frontmatter.link_brain.item_id)
-      || (sp && sp.slice(prefix().length).startsWith(VIS) && (!prefix() || sp.startsWith(prefix())));
+      || (sp && (!prefix() || sp.startsWith(prefix())) && inVisDir(sp.slice(prefix().length)));
     if (!ok) return;
     const callouts = [...(el.matches && el.matches('.callout[data-callout="lb-topbar"]') ? [el] : []), ...el.querySelectorAll('.callout[data-callout="lb-topbar"]')];
     for (const c of callouts) {
@@ -510,7 +516,7 @@ module.exports = (obsidian, plugin, deps = {}) => {
       cmd('export-note-zip', '导出当前笔记为压缩包', f => exportZip(f), i => !!i.itemId);
     },
     restore, undo, recover, pickSnapshot, exportPdf, exportZip, checkDamage, noteDamage, itemOf, backToCatalog, escToCatalog,
-    _internals: { postProcess, fileMenu, addExportItems, hasSnapshots, videoBytes, snapLabel, reasonText, warned, restoring, exporting },
+    _internals: { postProcess, fileMenu, addExportItems, hasSnapshots, videoBytes, objectRelOf, snapLabel, reasonText, warned, restoring, exporting },
   };
   return inst;
 };

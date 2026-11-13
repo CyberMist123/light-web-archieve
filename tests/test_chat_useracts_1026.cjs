@@ -23,11 +23,15 @@ const { tick, makePlugin, openChat } = require('./_fake_L2.cjs');
   await C.ask('第一问（改过）');
   assert.deepEqual(C.saved().turns.filter(t => t.role === 'user').map(t => t.content), ['第一问（改过）']);
   assert.equal(C.saved().turns.length, 2);
-  // 编辑后清空输入框 = 作罢：再问不截断
+  // 编辑时有显式修改小条：Ctrl+A 清空文字不丢编辑态；点 × 或按 Escape 才取消编辑（不截断对话）
   await C.ask('第二个新问题');
   acts(0)[2].onclick({ stopPropagation() {} });
+  assert.ok(!C.q('.lbchat-editchip').hidden, '进编辑态时显示「正在修改提问」小条');
   C.search.value = ''; C.search.oninput();
+  assert.ok(!C.q('.lbchat-editchip').hidden, '清空文字重新打时不丢编辑态');
+  C.q('.lbchat-editchip-x').onclick();
+  assert.ok(C.q('.lbchat-editchip').hidden, '点 × 取消编辑态');
   await C.ask('另起一问');
   assert.equal(C.saved().turns.filter(t => t.role === 'user').length, 3);
-  console.log('PASS chat useracts (1026): copy / rewind / edit under the bubble; rewind re-asks; edit replaces from that question; clearing the box cancels the edit');
+  console.log('PASS chat useracts (1026): copy / rewind / edit under the bubble; rewind re-asks; edit replaces from that question; edit chip preserves edit across clear and cancels via ×');
 })().catch(e => { console.error(e); process.exit(1); });

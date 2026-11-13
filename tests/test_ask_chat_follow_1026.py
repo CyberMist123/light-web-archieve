@@ -19,3 +19,14 @@ def test_chat_follow_reports_missing_model(monkeypatch):
     monkeypatch.setattr(ask, "_text_ai_missing", lambda s: "文本 AI 没配置")
     r = ask.answer("那怎么做？", [], mode="chat")
     assert r["status"] == "error" and r["error_kind"] == "not_configured" and r["model_called"] is False
+
+
+def test_chat_follow_passes_avoid_list_into_system_prompt(monkeypatch):
+    calls = []
+    monkeypatch.setattr(ask, "call_text", lambda p, t, s: calls.append((p, t)) or {"status": "ok", "text": "已排除第二篇。"})
+    monkeypatch.setattr(ask, "_text_ai_missing", lambda s: "")
+    r = ask.answer("再总结下", [{"role": "user", "content": "q"}, {"role": "assistant", "content": "a [来源2]"}],
+                   mode="chat", avoid=["来源2《踩雷贴》(xhs-2)"])
+    assert r["status"] == "ok"
+    prompt, _ = calls[0]
+    assert "用户已排除以下来源" in prompt and "来源2《踩雷贴》(xhs-2)" in prompt

@@ -1129,9 +1129,9 @@ button.lbchat-toc-h{max-width:100%;white-space:nowrap;overflow:hidden;text-overf
 @media (max-height: 860px), (max-width: 1000px) {
   .lbchat .lbchat-ctlrow{margin-top:8px;margin-bottom:-12px;padding:5px 16px 17px;font-size:12px;}
   .lbchat .lbchat-composer{padding:6px 8px 6px 16px;border-radius:20px;margin-bottom:10px;}
-  .lbchat .lbchat-composer:not(.is-multi){flex-direction:row;align-items:center;gap:8px;}
-  .lbchat .lbchat-composer:not(.is-multi) .lbchat-search{flex:1 1 auto;min-width:0;width:auto;height:36px;min-height:36px;}
-  .lbchat .lbchat-composer:not(.is-multi) .lbchat-cbar{flex:none;}
+  .lbchat .lbchat-composer:not(.is-multi):not(.has-scope):not(.has-edit){flex-direction:row;align-items:center;gap:8px;}
+  .lbchat .lbchat-composer:not(.is-multi):not(.has-scope):not(.has-edit) .lbchat-search{flex:1 1 auto;min-width:0;width:auto;height:36px;min-height:36px;}
+  .lbchat .lbchat-composer:not(.is-multi):not(.has-scope):not(.has-edit) .lbchat-cbar{flex:none;}
   .lbchat .lbchat-composer .lbchat-send{height:32px;}
 }
 @media (max-width: 560px) {
@@ -1189,13 +1189,14 @@ ${LB.siteHeaderCss()}
 /* 1101 自查：缩放加在对话列里面那一层，不加在滚动的那一层（滚动位置 / 跳到某一问按的是不缩放的坐标） */
 .lbchat .lbchat-body > *{zoom:var(--lbchat-zoom,1);}
 /* 1026 第三轮（她录屏 04 / 05 / 06）：问这篇小条、生成状态、后台在答、报告顶上的动作、存上之后的「已保存 · 打开」、右栏证据条 */
-.lbchat .lbchat-scopechip{display:flex;align-items:center;gap:6px;align-self:flex-start;max-width:100%;margin:0 0 4px;padding:2px 4px 2px 10px;border-radius:var(--lb-radius-pill);background:var(--lb-soft);font-size:12.5px;line-height:1.6;color:var(--lb-muted);}
-.lbchat .lbchat-scopechip[hidden]{display:none;}
+.lbchat .lbchat-scopechip,.lbchat .lbchat-editchip{display:flex;align-items:center;gap:6px;align-self:flex-start;max-width:100%;margin:0 0 4px;padding:2px 4px 2px 10px;border-radius:var(--lb-radius-pill);background:var(--lb-soft);font-size:12.5px;line-height:1.6;color:var(--lb-muted);}
+.lbchat .lbchat-scopechip[hidden],.lbchat .lbchat-editchip[hidden]{display:none;}
 .lbchat-scopechip-tag{flex:none;color:var(--lb-faint);}
+.lbchat-editchip-text{min-width:0;max-width:42ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--lb-ink);}
 .lbchat .lbchat-scopechip button.lbchat-scopechip-title{font:inherit;min-width:0;max-width:46ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0;height:auto;border:0!important;box-shadow:none!important;background:transparent!important;color:var(--lb-ink);font-weight:600;cursor:pointer;}
 .lbchat .lbchat-scopechip button.lbchat-scopechip-title:hover{color:var(--link-color);text-decoration:underline;}
-.lbchat .lbchat-scopechip button.lbchat-scopechip-x{font:inherit;width:20px;height:20px;padding:0;border-radius:50%!important;border:0!important;box-shadow:none!important;background:transparent!important;color:var(--lb-faint);cursor:pointer;}
-.lbchat .lbchat-scopechip button.lbchat-scopechip-x:hover{color:var(--lb-ink);background:var(--background-modifier-hover)!important;}
+.lbchat .lbchat-scopechip button.lbchat-scopechip-x,.lbchat .lbchat-editchip button.lbchat-scopechip-x{font:inherit;width:20px;height:20px;padding:0;border-radius:50%!important;border:0!important;box-shadow:none!important;background:transparent!important;color:var(--lb-faint);cursor:pointer;}
+.lbchat .lbchat-scopechip button.lbchat-scopechip-x:hover,.lbchat .lbchat-editchip button.lbchat-scopechip-x:hover{color:var(--lb-ink);background:var(--background-modifier-hover)!important;}
 .lbchat button.lbchat-scopetag{font:inherit;font-size:var(--lb-fs-micro);height:auto;padding:0;border:0!important;box-shadow:none!important;background:transparent!important;color:var(--lb-faint);cursor:pointer;display:block;margin:0 0 2px;}
 .lbchat button.lbchat-scopetag:hover{color:var(--link-color);}
 .lbchat-elapsed{color:var(--lb-faint);font-variant-numeric:tabular-nums;}
@@ -1308,7 +1309,9 @@ search.rows = 1; search.value = typeof pageState.draft === 'string' ? pageState.
 // 1026 她（问这篇「最好不要这样写」，验收：来源准确固定为该篇）：选定的这一篇做成输入框里的一枚小条「只问这篇 · 标题 ×」，
 // 标题点了在右侧打开这篇；原先那行字在输入框上面、标题挤进灰色提示里，看不清问的是哪篇
 const scopeChip = createDiv({ cls: 'lbchat-scopechip' }); scopeChip.hidden = true;
+const editChip = createDiv({ cls: 'lbchat-editchip' }); editChip.hidden = true;
 composer.insertBefore(scopeChip, search);
+composer.insertBefore(editChip, search);
 // 1020 她：「回答 · 报告」放模型下拉旁边；选报告 = 这一问起出陈列版（问题前加 /报告 发给后端，见 ask.REPORT_MARK），切回来为止
 const modeBox = composer.createEl('span', { cls: 'lbchat-modebox' });
 function paintAnswerMode() {
@@ -1569,12 +1572,16 @@ function autosize() {
   } catch {}
 }
 search.oninput = () => {
-  if (!search.value.trim()) editFrom = null;
   saveDraft(search.value); autosize();
   if (!readOnly && Date.now() - warmedAt > 60000) { warmedAt = Date.now(); try { provider()?.warmAnswerWorker?.(); } catch {} }
 };
 search.onkeydown = e => {
   if (e.isComposing || composing) return;
+  if (e.key === 'Escape' && editFrom) {
+    e.preventDefault?.(); e.stopPropagation?.();
+    editFrom = null; paintEditChip();
+    return;
+  }
   if (e.key === 'ArrowUp' && !search.value && !(search.selectionStart > 0)) {
     const lastQ = [...session.turns].reverse().find(t => t.role === 'user');
     if (lastQ) { e.preventDefault?.(); search.value = lastQ.content; autosize(); saveDraft(search.value); try { search.setSelectionRange(search.value.length, search.value.length); } catch {} }
@@ -1662,7 +1669,7 @@ async function buildTurn(t) {
       ib('rewind', '重来：退回到这一问，重新问一遍', async () => { if (await rewindTo(t.id)) submit(t.content || '', { keep: true }); });
       ib('edit', '编辑：放回输入框，改完发送会从这一问重来', () => {
         if (isBusy()) { notice('正在回答，等这一问答完再改', 2500); return; }
-        editFrom = t.id; search.value = t.content || ''; autosize(); saveDraft(search.value); search.focus();
+        editFrom = t.id; paintEditChip(); search.value = t.content || ''; autosize(); saveDraft(search.value); search.focus();
         try { search.setSelectionRange(search.value.length, search.value.length); } catch {}
       });
     }
@@ -2067,12 +2074,26 @@ function segSwitch(parent, cls, opts, current, onPick) {
   });
   return box;
 }
+function paintEditChip() {
+  editChip.empty();
+  const t = editFrom ? session.turns.find(x => x.id === editFrom) : null;
+  if (!t) editFrom = null;
+  editChip.hidden = !t || readOnly || lane !== 'chat';
+  composer.classList.toggle('has-edit', !editChip.hidden);
+  if (editChip.hidden) return;
+  editChip.createSpan({ cls: 'lbchat-scopechip-tag', text: '正在修改提问' });
+  editChip.createSpan({ cls: 'lbchat-editchip-text', text: t.content || '' });
+  const x = editChip.createEl('button', { cls: 'lbchat-scopechip-x lbchat-editchip-x', text: '×', attr: { title: '取消修改这一问', 'aria-label': '取消修改这一问' } });
+  x.type = 'button';
+  x.onclick = () => { editFrom = null; paintEditChip(); search.focus(); };
+}
 function paintFollow() {
   followBar.empty(); clearBox.empty(); clearBtn = null;
   const bound = session.follow === 'sources';
   followBar.hidden = readOnly || lane !== 'chat' || (!session.turns.length && !scope);
   clearBox.hidden = readOnly || lane !== 'chat' || !session.turns.length;
   paintScopeChip();
+  paintEditChip();
   // 1028 她：提示跟着「追问 · 新问题」开关走（首次 / 问这篇照旧）
   search.placeholder = scope ? '问这篇里的内容…' : !session.turns.length ? (cfg().chatPlaceholder || '问点什么呢？') : bound ? '接着问，只用上面这些来源…' : '问个新问题，重新从全部收藏里找…';
   if (!clearBox.hidden) {
@@ -2518,7 +2539,7 @@ async function submit(raw, opts = {}) {
   if (isBusy()) { enqueue(text, opts); return; }
   const p = provider(); if (!p) return;
   const q = text.replace(/^\//, '').trim(); if (!q) return;
-  if (editFrom && !opts.expand) { const from = editFrom; editFrom = null; if (session.turns.some(x => x.id === from) && !(await rewindTo(from))) return; }
+  if (editFrom && !opts.expand) { const from = editFrom; editFrom = null; paintEditChip(); if (session.turns.some(x => x.id === from) && !(await rewindTo(from))) return; }
   const askedAt = new Date().toISOString();
   const fresh = !!opts.fresh || nextFresh; nextFresh = false;
   // 1015「展开」：绑定那一答的 turn + 来源 id（opts.expand = {turnId, ids, q, label, of}），只在这些来源里展开，不再发固定话术给「上一答」
@@ -2528,9 +2549,16 @@ async function submit(raw, opts = {}) {
   const reask = Array.isArray(ids);
   const bound = !reask && !fresh ? boundIds() : [];
   // 1026 她：「追问」= 接着这段聊——不再在上一答的来源里重新检索（检索一轮就够），带对话直接问模型，模型可以用自己的知识；
-  // 新回答沿用上一答的来源，里面的 [来源N] 照样能点
-  const chatFollow = !ex && !sc && !reask && !fresh && bound.length > 0;
-  const chatSources = chatFollow ? (lastAnswer()?.sources || []) : [];
+  // 新回答沿用上一答未划掉的来源，里面的 [来源N] 照样能点；若中途手动「加入来源」加了上一答正文没出现过的新笔记，切回 sourceIds 读新笔记正文
+  const prevAns = lastAnswer();
+  const prevRemoved = new Set(prevAns?.removed || []), prevEx = new Set(session.excluded);
+  const prevSrcs = prevAns?.sources || [];
+  const prevSrcIdSet = new Set(prevSrcs.map(s => s.id).filter(Boolean));
+  const hasNewPins = session.pinned.some(k => !prevRemoved.has(k) && !prevEx.has(k) && !prevSrcIdSet.has(k));
+  const chatFollow = !ex && !sc && !reask && !fresh && bound.length > 0 && !hasNewPins;
+  const chatSources = chatFollow ? prevSrcs.filter(s => !prevRemoved.has(srcKey(s)) && (!s.id || !prevEx.has(s.id))) : [];
+  const chatAvoid = chatFollow ? prevSrcs.filter(s => prevRemoved.has(srcKey(s)) || (s.id && prevEx.has(s.id)))
+    .map(s => `[来源${s.citation || ''}]《${s.title || ''}》`.trim()).filter(Boolean) : [];
   const pinned = reask ? ids : bound.length && !chatFollow ? bound : null;
   const mode = ex ? 'expand' : sc ? 'scope' : reask ? 'reask' : bound.length ? 'follow' : 'ask';
   // A5「重试」要原样再问一次：记下这一问用的来源 / 是否重新检索
@@ -2583,7 +2611,7 @@ async function submit(raw, opts = {}) {
     const link = prevAnswer ? { parentTurnId: prevAnswer.turnId, ...(prevAnswer.threadId ? { threadId: prevAnswer.threadId } : {}) } : {};
     const r = await p.answerArchive({ question: backendQ, model: modelPick.hidden ? '' : modelPick.value, history, ...(pinned ? { sourceIds: pinned } : {}), ...constraints, ...link, tag: 'chat',
       ...(ex ? { turnId: ex.turnId, expandIds: [...ex.ids] } : {}),
-      ...(chatFollow ? { mode: 'chat' } : {}),
+      ...(chatFollow ? { mode: 'chat', ...(chatAvoid.length ? { avoid: chatAvoid } : {}) } : {}),
       onPhase: showPhase,
       onDelta: delta => {
         shown += delta;

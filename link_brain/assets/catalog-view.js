@@ -2610,16 +2610,30 @@ function wireDrag(row, n) {
   row.ondragend = () => { dragPath = ''; row.classList.remove('is-dragging'); clearDropMarks(); };
   row.ondragover = e => {
     if (!dragPath) return;
-    const zone = dropZone(row, e), bad = dropProblem(n, zone);
+    let zone = dropZone(row, e), bad = dropProblem(n, zone);
+    if (zone === 'into' && bad === '放过去会超过 3 级') {
+      const r = row.getBoundingClientRect();
+      zone = ((e.clientY || 0) - r.top) < (r.height || 1) / 2 ? 'before' : 'after';
+      bad = dropProblem(n, zone);
+    }
     clearDropMarks();
     row.classList.add(bad ? 'is-drop-bad' : 'is-drop-' + zone);
     if (!bad) { e.preventDefault(); try { e.dataTransfer.dropEffect = 'move'; } catch {} }
   };
-  row.ondragleave = () => row.classList.remove(...DROP_CLS);
+  row.ondragleave = e => {
+    if (e?.relatedTarget && typeof row.contains === 'function' && row.contains(e.relatedTarget)) return;
+    row.classList.remove(...DROP_CLS);
+  };
   row.ondrop = async e => {
     if (!dragPath) return;
     e.preventDefault(); e.stopPropagation();
-    const zone = dropZone(row, e), bad = dropProblem(n, zone), src = idxByPath.get(dragPath);
+    let zone = dropZone(row, e), bad = dropProblem(n, zone);
+    if (zone === 'into' && bad === '放过去会超过 3 级') {
+      const r = row.getBoundingClientRect();
+      zone = ((e.clientY || 0) - r.top) < (r.height || 1) / 2 ? 'before' : 'after';
+      bad = dropProblem(n, zone);
+    }
+    const src = idxByPath.get(dragPath);
     dragPath = ''; clearDropMarks();
     if (!src) return;
     if (bad) { LB.say(bad, { kind: 'error' }); return; }
@@ -2637,7 +2651,10 @@ function wireDrag(row, n) {
 }
 function wireRootDrop(row) {
   row.ondragover = e => { if (!dragPath || !idxByPath.get(dragPath)?.parent) return; e.preventDefault(); clearDropMarks(); row.classList.add('is-drop-into'); };
-  row.ondragleave = () => row.classList.remove(...DROP_CLS);
+  row.ondragleave = e => {
+    if (e?.relatedTarget && typeof row.contains === 'function' && row.contains(e.relatedTarget)) return;
+    row.classList.remove(...DROP_CLS);
+  };
   row.ondrop = async e => {
     const src = idxByPath.get(dragPath); dragPath = ''; clearDropMarks();
     if (!src || !src.parent) return;

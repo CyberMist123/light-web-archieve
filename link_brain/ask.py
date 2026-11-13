@@ -2572,7 +2572,7 @@ def answer(question: str, history=None, include=None, on_delta=None, model: str 
         token = _ON_DELTA.set(on_delta)
         ptoken = _ON_PHASE.set(on_phase)
         try:
-            return chat_followup(question, history, model)
+            return chat_followup(question, history, model, avoid=avoid)
         finally:
             _ON_PHASE.reset(ptoken)
             _ON_DELTA.reset(token)
@@ -2607,7 +2607,7 @@ CHAT_FOLLOW_TURNS = 6          # 带最近几轮对话
 CHAT_FOLLOW_CHARS = 6000       # 每轮最多带多少字（上一答很长时截断）
 
 
-def chat_followup(question, history=None, model=''):
+def chat_followup(question, history=None, model='', avoid=None):
     """追问（mode=chat）：不检索，带最近几轮对话直接问模型。返回和普通回答同形（sources 留空，页面沿用上一答的来源）。"""
     question = (question or "").strip()
     if not question:
@@ -2619,12 +2619,14 @@ def chat_followup(question, history=None, model=''):
                 "error_kind": "not_configured", "error": missing, "sources": [], "related": [], "model_called": False}
     turns = [h for h in (history or []) if isinstance(h, dict) and str(h.get("content") or "").strip()][-CHAT_FOLLOW_TURNS:]
     convo = "\n\n".join(f"{'用户' if h.get('role') == 'user' else '你（上一答）'}：{str(h.get('content'))[:CHAT_FOLLOW_CHARS]}" for h in turns)
+    avoid_list = [str(x).strip() for x in (avoid or []) if str(x).strip()]
+    avoid_rule = ("\n用户已排除以下来源，这一问不要再引用或采信它们的内容：" + "、".join(avoid_list[:20]) + "。") if avoid_list else ""
     from . import text_stream
     web = str((settings.get("textAI") or {}).get("mode") or "") == "cli"
     _phase("接着上面的对话回答" + ("（可以上网查）" if web else ""))
     wtoken = text_stream.WEB_TOOLS.set(web)
     try:
-        res = call_text(CHAT_FOLLOW_RULES + (CHAT_FOLLOW_WEB if web else ""), (convo + "\n\n" if convo else "") + "用户这一问：" + question, settings)
+        res = call_text(CHAT_FOLLOW_RULES + avoid_rule + (CHAT_FOLLOW_WEB if web else ""), (convo + "\n\n" if convo else "") + "用户这一问：" + question, settings)
     finally:
         text_stream.WEB_TOOLS.reset(wtoken)
     if res.get("status") == "cancelled":
@@ -2766,7 +2768,7 @@ def run(args) -> int:
             if not isinstance(history, list) or any(not isinstance(m, dict) for m in history):
                 raise ValueError("history 必须是对话消息数组")
             pinned = {"source_ids": request["source_ids"]} if request.get("source_ids") is not None else {}
-            pinned.update({key: request[key] for key in ("exclude_ids", "pin_ids", "expand", "mode", "thread_id", "parent_turn_id") if request.get(key)})
+            pinned.update({key: request[key] for key in ("exclude_ids", "pin_ids", "expand", "mode", "thread_id", "parent_turn_id", "avoid") if request.get(key)})
             if request.get("expand_ids") is not None and "expand" not in pinned:   # chat 车约定：turn_id + expand_ids
                 pinned["expand"] = {"turn_id": request.get("turn_id"), "ids": request["expand_ids"]}
             result = answer(request["question"], history, request.get("include"), **pinned)

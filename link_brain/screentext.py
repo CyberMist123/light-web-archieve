@@ -22,16 +22,28 @@ SIMILAR = 85
 VERSION = 2
 
 
+def _ffmpeg_cmd() -> str:
+    if shutil.which("ffmpeg"):
+        return "ffmpeg"
+    try:
+        import imageio_ffmpeg
+        exe = imageio_ffmpeg.get_ffmpeg_exe()
+        if exe and Path(exe).is_file():
+            return exe
+    except Exception:  # noqa: BLE001
+        pass
+    return "ffmpeg"
+
+
 def extract(video: Path) -> dict[str, Any]:
     from rapidfuzz import fuzz, process
 
     from . import visual
     from .agentmd import junk_line, norm
-    from .sources.bilibili import ytdlp
     if not visual.available():
         from . import extras
         return {"status": "skipped", "error": "未安装本地 OCR：" + extras.missing_text("ocr")}
-    ff = "ffmpeg" if shutil.which("ffmpeg") else (ytdlp.ffmpeg_exe() or "ffmpeg")
+    ff = _ffmpeg_cmd()
     with tempfile.TemporaryDirectory(prefix="lb-frames-") as tmp:
         try:
             subprocess.run([ff, "-v", "error", "-i", str(video), "-vf", f"fps=1/{FRAME_EVERY_SECONDS},scale=720:-2",

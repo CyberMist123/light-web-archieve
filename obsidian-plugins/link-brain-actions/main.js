@@ -2890,11 +2890,14 @@ var require_media_nav = __commonJS({
             awakeTimer = null;
             media.classList.remove("lb-tools-awake");
           };
-          media.addEventListener("pointermove", (e) => {
-            if (e.pointerType === "touch" || video.paused) return;
+          const wake = () => {
             media.classList.add("lb-tools-awake");
             clearTimeout(awakeTimer);
             awakeTimer = setTimeout(sleep, 2e3);
+          };
+          media.addEventListener("pointermove", (e) => {
+            if (e.pointerType === "touch" || video.paused) return;
+            wake();
           });
           media.addEventListener("mouseleave", sleep);
           video.addEventListener("play", () => media.classList.add("lb-playing"));
@@ -2903,9 +2906,22 @@ var require_media_nav = __commonJS({
             sleep();
           });
           if (!video.paused) media.classList.add("lb-playing");
-          bar.addEventListener("click", () => {
+          bar.addEventListener("dblclick", (e) => {
+            if (e && typeof e.stopPropagation === "function") e.stopPropagation();
+          });
+          bar.addEventListener("click", (e) => {
+            if (e && typeof e.stopPropagation === "function") e.stopPropagation();
             if (!video.paused) {
-              sleep();
+              let keepAwake = false;
+              for (let n = e && e.target; n && n !== bar; n = n.parentNode) {
+                const cl = n.classList;
+                if (cl && (cl.contains("lb-video-speed") || cl.contains("lb-video-loop") || cl.contains("lb-dm-menu") || cl.contains("lb-dm-panel"))) {
+                  keepAwake = true;
+                  break;
+                }
+              }
+              if (keepAwake) wake();
+              else sleep();
               try {
                 media.ownerDocument.activeElement?.blur?.();
               } catch {
@@ -3918,7 +3934,8 @@ var require_note_actions = __commonJS({
 var require_note_tools = __commonJS({
   "obsidian-plugins/link-brain-actions/note-tools.js"(exports2, module2) {
     "use strict";
-    var VIS = "Web/Xiaohongshu/";
+    var VIS_DIRS = ["Web/Xiaohongshu/", "Web/Bilibili/"];
+    var inVisDir = (rel) => VIS_DIRS.some((d) => String(rel || "").startsWith(d));
     var CONTENT_START = "<!-- link-brain:content:start -->";
     var CONTENT_END = "<!-- link-brain:content:end -->";
     var COMMENTS_START = "<!-- link-brain:comments:start -->";
@@ -3934,7 +3951,7 @@ var require_note_tools = __commonJS({
       ANNOTATE_BLOCK_MISSING: "底部的批注块没了"
     };
     var SNAP_REASON = { restore: "恢复前", undo: "撤销前", render: "重渲前", heal: "自愈前" };
-    var SOURCE_OF_PREFIX = { xhs: "xiaohongshu" };
+    var SOURCE_OF_PREFIX = { xhs: "xiaohongshu", bili: "bilibili" };
     var FM_RE = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/;
     var ITEM_ID_RE = /^link_brain:[ \t]*\r?\n(?:[ \t]+.*\r?\n)*?[ \t]+item_id:[ \t]*([^\s#]+)/m;
     var count = (s, sub) => s.split(sub).length - 1;
@@ -4024,7 +4041,7 @@ var require_note_tools = __commonJS({
         const inRoot = !pre || file.path.startsWith(pre);
         const rel = inRoot ? file.path.slice(pre.length) : file.path;
         if (iid) return { itemId: String(iid), file, rel };
-        if (inRoot && rel.startsWith(VIS)) return { itemId: null, file, rel };
+        if (inRoot && inVisDir(rel)) return { itemId: null, file, rel };
         return null;
       }
       function objectRelOf(itemId) {
@@ -4327,6 +4344,17 @@ var require_note_tools = __commonJS({
         const ws = app().workspace;
         const view = ws.activeLeaf && ws.activeLeaf.view;
         if (!view || !view.file || typeof view.getMode === "function" && view.getMode() !== "preview") return;
+        const vc = view.containerEl;
+        if (vc && (vc.classList && vc.classList.contains("lb-source-reader") || typeof vc.closest === "function" && vc.closest(".lb-source-reader"))) return;
+        let mLeaves = [];
+        try {
+          mLeaves = ws.getLeavesOfType?.("markdown") || [];
+        } catch {
+        }
+        if (mLeaves.some((l) => {
+          const r = l && l.lbArchiveReader;
+          return r === ws.activeLeaf || r && r.lbArchiveCompare === ws.activeLeaf;
+        })) return;
         if (!itemOf(view.file)) return;
         try {
           e.preventDefault();
@@ -4347,7 +4375,7 @@ var require_note_tools = __commonJS({
       function postProcess(el, ctx) {
         if (!el || !el.querySelectorAll) return;
         const sp = ctx && ctx.sourcePath || "";
-        const ok = !!(ctx && ctx.frontmatter && ctx.frontmatter.link_brain && ctx.frontmatter.link_brain.item_id) || sp && sp.slice(prefix().length).startsWith(VIS) && (!prefix() || sp.startsWith(prefix()));
+        const ok = !!(ctx && ctx.frontmatter && ctx.frontmatter.link_brain && ctx.frontmatter.link_brain.item_id) || sp && (!prefix() || sp.startsWith(prefix())) && inVisDir(sp.slice(prefix().length));
         if (!ok) return;
         const callouts = [...el.matches && el.matches('.callout[data-callout="lb-topbar"]') ? [el] : [], ...el.querySelectorAll('.callout[data-callout="lb-topbar"]')];
         for (const c of callouts) {
@@ -4580,7 +4608,7 @@ var require_note_tools = __commonJS({
         itemOf,
         backToCatalog,
         escToCatalog,
-        _internals: { postProcess, fileMenu, addExportItems, hasSnapshots, videoBytes, snapLabel, reasonText, warned, restoring, exporting }
+        _internals: { postProcess, fileMenu, addExportItems, hasSnapshots, videoBytes, objectRelOf, snapLabel, reasonText, warned, restoring, exporting }
       };
       return inst;
     };
@@ -15808,12 +15836,12 @@ var LinkBrainActions = class extends Plugin {
   // tag / onStart（批次 D 地基）：只是透传给 requestAnswer，请求体不变
   // turnId / expandIds（1015 先目录后展开）：「展开」带上被展开那一答的 turn_id 和条目来源 id；没有就不发，请求和以前一样
   // parentTurnId / threadId（1018 v2.1 §5 会话状态）：追问带上一答的 turn_id 和会话线 id，后端按它继承上一答的来源（不再按问题原文找）；没有就不发
-  async answerArchive({ question, history = [], onDelta, onPhase, model = "", sourceIds = null, excludeIds = null, pinIds = null, tag = null, onStart = null, turnId = null, expandIds = null, parentTurnId = null, threadId = null, mode = null } = {}) {
+  async answerArchive({ question, history = [], onDelta, onPhase, model = "", sourceIds = null, excludeIds = null, pinIds = null, tag = null, onStart = null, turnId = null, expandIds = null, parentTurnId = null, threadId = null, mode = null, avoid = null } = {}) {
     const q = (question || "").trim();
     if (!q) throw new Error("问题是空的");
     const ids = (v) => Array.isArray(v) ? v.filter((x) => typeof x === "string" && x) : [];
     const str = (k, v) => typeof v === "string" && v ? { [k]: v } : {};
-    const constraints = { ...ids(excludeIds).length ? { exclude_ids: ids(excludeIds) } : {}, ...ids(pinIds).length ? { pin_ids: ids(pinIds) } : {}, ...str("turn_id", turnId), ...ids(expandIds).length ? { expand_ids: ids(expandIds) } : {}, ...str("parent_turn_id", parentTurnId), ...str("thread_id", threadId) };
+    const constraints = { ...ids(excludeIds).length ? { exclude_ids: ids(excludeIds) } : {}, ...ids(pinIds).length ? { pin_ids: ids(pinIds) } : {}, ...str("turn_id", turnId), ...ids(expandIds).length ? { expand_ids: ids(expandIds) } : {}, ...str("parent_turn_id", parentTurnId), ...str("thread_id", threadId), ...ids(avoid).length ? { avoid: ids(avoid) } : {} };
     const chat = mode === "chat" ? { mode: "chat" } : {};
     const payload = await this.requestAnswer(Array.isArray(sourceIds) && !chat.mode ? { question: q, history, model, source_ids: sourceIds, ...constraints } : { question: q, history, model, ...constraints, ...chat }, onDelta, onPhase, { tag, onStart });
     if (payload.status === "cancelled") return payload;
