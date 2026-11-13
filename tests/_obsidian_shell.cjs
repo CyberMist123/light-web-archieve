@@ -158,6 +158,7 @@ function pageAssets(kind, { rev = null } = {}) {
   if (kind === 'trash') return lib + '\n' + readAsset('trash-view.js', rev);
   const search = readAsset('catalog-search.js', rev);
   if (kind === 'chat') return lib + '\n' + search + '\n' + readAsset('chat-view.js', rev);
+  if (kind === 'wiki') return lib + '\n' + search + '\n' + readAsset('wiki-view.js', rev);
   let code = lib + '\n' + search + '\n' + readAsset('catalog-view.js', rev);
   if (kind === 'starred') code = code.replace('const simplePage = false;', 'const simplePage = true;').replace('const starredPage = false;', 'const starredPage = true;');
   return code;
@@ -266,6 +267,19 @@ function shellRuntime(cfg) {
       async exists(p) { return p in files || Object.keys(files).some(k => k.startsWith(p + '/')); },
       async remove(p) { delete files[p]; },
       async mkdir() {},
+      async list(dir) {
+        const pre = dir ? String(dir).replace(/\/+$/, '') + '/' : '';
+        const folders = new Set(), out = [];
+        for (const k of Object.keys(files)) {
+          if (!k.startsWith(pre)) continue;
+          const rest = k.slice(pre.length);
+          if (!rest) continue;
+          const sl = rest.indexOf('/');
+          if (sl >= 0) folders.add(pre + rest.slice(0, sl));
+          else out.push(k);
+        }
+        return { folders: [...folders], files: out };
+      },
       async stat(p) { return statOf(p); },
       getResourcePath: p => resources[p] || resources[p.replace(/^.*?\/(?=_archive\/)/, '')] || '',
       getBasePath: () => '/fake-vault',
@@ -519,7 +533,7 @@ async function openPage(page, opts = {}) {
   if (opts.data && !files[pre + '_archive/catalog-data.json']) files[pre + '_archive/catalog-data.json'] = JSON.stringify(opts.data);
   if (!Object.keys(files).some(k => k.startsWith(pre + '_archive/'))) files[pre + '_archive/.keep'] = '';
   const frontmatter = { ...(opts.frontmatter || {}) };
-  if (!opts.frontmatter) for (const [role, name] of [['catalog', '目录'], ['chat', '问收藏'], ['starred', '星标收藏'], ['trash', '回收站']]) { files[pre + name + '.md'] = files[pre + name + '.md'] || `---\nlb-page: ${role}\n---\n`; frontmatter[pre + name + '.md'] = { 'lb-page': role }; }
+  if (!opts.frontmatter) for (const [role, name] of [['catalog', '目录'], ['chat', '问收藏'], ['starred', '星标收藏'], ['trash', '回收站'], ['wiki', 'Wiki']]) { files[pre + name + '.md'] = files[pre + name + '.md'] || `---\nlb-page: ${role}\n---\n`; frontmatter[pre + name + '.md'] = { 'lb-page': role }; }
   const runner = opts.runner || (opts.mobile || opts.variant === 'mobile' ? 'dataview' : 'lb-page');
   // 1102：lb-page 处理器从 _archive 读页面脚本（和真的一样）；opts.block 给了就用它当块内容（如批注块带参数）
   if (runner !== 'dataview' && code) files[pre + '_archive/' + PAGE_SCRIPT] = code;

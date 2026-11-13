@@ -61,15 +61,14 @@ jobs:
         with:
           node-version: "20"
 
-      - name: 插件构建产物是最新的（npm run build:check）
+      - name: 插件构建产物是最新的且 Node 单测全绿
         shell: bash
         run: |
           set -euo pipefail
           ver="$(node -p "require('./package-lock.json').packages['node_modules/esbuild'].version")"
           npm install --prefix "$RUNNER_TEMP/esb" --no-package-lock "esbuild@$ver"
           NODE_PATH="$RUNNER_TEMP/esb/node_modules" npm run build:check
-          mkdir -p dist-plugin
-          cp obsidian-plugins/link-brain-actions/main.js obsidian-plugins/link-brain-actions/manifest.json obsidian-plugins/link-brain-actions/styles.css dist-plugin/
+          NODE_PATH="$RUNNER_TEMP/esb/node_modules" node tests/run-node.cjs --unit
 
       - name: 装打包工具
         run: |
@@ -89,7 +88,15 @@ jobs:
           got="$(/tmp/probe/bin/link-brain version)"
           echo "$got"
           echo "$got" | python -c 'import json,sys; d=json.loads(sys.stdin.readline()); assert d["ok"] and d["version"]=="${{ steps.meta.outputs.version }}", d'
-          /tmp/probe/bin/python -c 'import link_brain, link_brain.wiki as w; assert w.method_path().is_file(), w.method_path(); print("deep-report.md 随包在：", w.method_path())'
+          /tmp/probe/bin/python -c '
+          import pathlib, link_brain, link_brain.wiki as w
+          assert w.method_path().is_file(), w.method_path()
+          assets = pathlib.Path(link_brain.__file__).parent / "assets"
+          for name in ("catalog-view.js", "wiki-view.js", "chat-view.js", "annotate-view.js", "lb-tokens.css"):
+              assert (assets / name).is_file(), f"随包缺前端资产：{name}"
+          assert list((assets / "fonts").glob("*.woff2")), "随包缺字体文件"
+          print("deep-report.md 与随包前端/字体均齐：", assets)
+          '
 
       - name: requirements.lock（全部依赖钉版本 + sha256，--require-hashes 可装）
         shell: bash
@@ -110,6 +117,27 @@ jobs:
           set -euo pipefail
           cd dist
           sha256sum *.whl *.tar.gz requirements.lock | tee SHA256SUMS
+
+      - name: 回填当次 Release 哈希并重编挂进 Release 的插件产物
+        shell: bash
+        run: |
+          set -euo pipefail
+          node tools/patch_release_hashes.cjs \
+            --version "${{ steps.meta.outputs.version }}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --sums dist/SHA256SUMS
+          NODE_PATH="$RUNNER_TEMP/esb/node_modules" npm run build
+          mkdir -p dist-plugin
+          cp obsidian-plugins/link-brain-actions/main.js obsidian-plugins/link-brain-actions/manifest.json obsidian-plugins/link-brain-actions/styles.css dist-plugin/
+          node -e '
+            const fs = require("fs");
+            const { parseSums } = require("./tools/patch_release_hashes.cjs");
+            const s = parseSums(fs.readFileSync("dist/SHA256SUMS", "utf8"), process.argv[1]);
+            const bundle = fs.readFileSync("dist-plugin/main.js", "utf8");
+            if (!bundle.includes(s.wheelSha256) || !bundle.includes(s.lockSha256)) {
+              throw new Error("dist-plugin/main.js 未包含当次构建的新 wheel / lock sha256");
+            }
+          ' "${{ steps.meta.outputs.version }}"
 
       - name: Release 说明
         shell: bash

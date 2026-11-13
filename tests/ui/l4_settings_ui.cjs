@@ -159,10 +159,10 @@ const visibleText = page => page.evaluate(() => {
       assert.equal(await page.locator('.lb-tabs').count(), 0, '没有页签');
       const groups = await page.evaluate(() => [...document.querySelectorAll('.lb-group')].map(g => g.getAttribute('data-section') + ':' + g.querySelector('h2').textContent));
       assert.deepEqual(groups, ['g-account:账号登录', 'g-sync:收藏与同步', 'g-catalog:目录与批注', 'g-advanced:高级功能', 'g-connect:CLI 与外接 MCP', 'g-repair:修复']);
-      // 左边锚点：和内容并排、跟着滚（sticky）
-      const geo = await page.evaluate(() => { const n = document.querySelector('.lb-anchors').getBoundingClientRect(), m = document.querySelector('.lb-v7-main').getBoundingClientRect();
-        return { navRight: n.right, mainLeft: m.left, pos: getComputedStyle(document.querySelector('.lb-anchors')).position }; });
-      assert.ok(geo.navRight <= geo.mainLeft && geo.pos === 'sticky', theme + '：锚点在左边、sticky ' + JSON.stringify(geo));
+      // 1103：顶部横排吸顶锚点条（不再占左栏）
+      const geo = await page.evaluate(() => { const el = document.querySelector('.lb-anchors'), n = el.getBoundingClientRect(), m = document.querySelector('.lb-v7-main').getBoundingClientRect(), cs = getComputedStyle(el);
+        return { navBottom: n.bottom, mainTop: m.top, pos: cs.position, dir: cs.flexDirection }; });
+      assert.ok(geo.navBottom <= geo.mainTop + 4 && geo.pos === 'sticky' && geo.dir === 'row', theme + '：锚点横排在顶上、sticky ' + JSON.stringify(geo));
       const text = await visibleText(page);
       assert.deepEqual(JARGON.filter(w => text.includes(w)), [], theme + '：明面上没有术语');
       assert.ok(await page.locator('.lb-tab-pane button.mod-cta:visible').count() <= 1, '最多一个主按钮');
@@ -259,7 +259,7 @@ const visibleText = page => page.evaluate(() => {
         await shot(page, `S1027-guide-${k}-light.png`);
         if (k < 4) { await page.locator('.lb-guide-nav button', { hasText: '下一步' }).click(); await page.waitForTimeout(200); }
       }
-      assert.deepEqual(seen, ['登录小红书', '同步', '识别与问答', '接入其他 AI（MCP）']);
+      assert.deepEqual(seen, ['登录账号', '同步', '识别与问答', '接入其他 AI（MCP）']);
       await page.locator('.lb-guide-nav button', { hasText: '完成' }).click();
       await page.waitForFunction(() => document.querySelector('.lb-group[data-section="g-account"]'));
       assert.equal(await page.evaluate(() => window.l4.plugin.settings.onboarding.guideDone), true);

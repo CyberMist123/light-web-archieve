@@ -117,15 +117,14 @@ const PLUGIN = schedule => ({ methods: { getSyncSchedule: { result: schedule } }
       if (theme === 'light' && host === 'page-reading') { await S.scrollTo(0); shots.push(await S.screenshot(`catalog-side-${tag}-collapsed`)); }
       await page.click('.lbc-sidetoggle'); await S.settle(120);
       assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.lbc-side')).display), 'block');
-      // ⑥ 同步中：真实进度；收藏墙不重建、滚动不动
+      // ⑥ 同步中：真实进度；收藏墙不重建、视口内卡片位置不动（overflow-anchor 会微调 scrollTop 抵消进度条高度）
       if (theme === 'light' && host === 'page-reading') {
         await S.scrollTo(600);
-        const firstCard = await page.evaluate(() => { window.__card0 = document.querySelector('.lbc-card'); return true; });
-        void firstCard;
+        const top0 = await page.evaluate(() => { window.__card0 = document.querySelector('.lbc-card'); return window.__card0.getBoundingClientRect().top; });
         await S.setFile('_archive/sync-status.json', sync({ state: 'running', done: 12, total: 40, progress: '12/40' })); await S.settle(120);
-        const run = await page.evaluate(() => ({ big: document.querySelector('.lbc-sy-now .lbc-sy-big')?.textContent, w: document.querySelector('.lbc-mod-sync .lbc-sy-bar i').style.width, same: document.querySelector('.lbc-card') === window.__card0 }));
-        assert.deepEqual(run, { big: '12/40', w: '30%', same: true }, `${tag}：同步中真实进度、收藏墙不重建`);
-        assert.equal(await S.scrollTop(), 600);
+        const run = await page.evaluate(() => ({ big: document.querySelector('.lbc-sy-now .lbc-sy-big')?.textContent, w: document.querySelector('.lbc-mod-sync .lbc-sy-bar i').style.width, same: document.querySelector('.lbc-card') === window.__card0, top1: window.__card0.getBoundingClientRect().top }));
+        assert.deepEqual({ big: run.big, w: run.w, same: run.same }, { big: '12/40', w: '30%', same: true }, `${tag}：同步中真实进度、收藏墙不重建`);
+        assert.ok(Math.abs(run.top1 - top0) <= 2 && Math.abs(await S.scrollTop() - 600) <= 32, `${tag}：视口卡片不跳 ${top0} -> ${run.top1}`);
         await S.scrollTo(0);
         shots.push(await S.screenshot(`catalog-side-${tag}-running`));
       }

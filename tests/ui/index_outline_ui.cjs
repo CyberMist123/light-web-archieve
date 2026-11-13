@@ -67,12 +67,14 @@ const openIndexEdit = async page => { await page.click('.lb-manage'); await page
       });
       assert.ok(pos.checkLeft <= 12 && pos.starRight <= 12, `${theme}：多选圈左上、⭐右上 ${JSON.stringify(pos)}`);
       assert.ok(pos.op === '0' && pos.ckop === '0', `${theme}：不悬停时两个都不出 ${JSON.stringify(pos)}`);
-      await card.hover(); await S.settle(200);
-      assert.equal(await card.evaluate(c => getComputedStyle(c.querySelector('.lbc-star')).opacity), '1', `${theme}：悬停出⭐`);
       const starred = page.locator('.lbc-grid .lbc-card:has(.lbc-star.is-on)').first();
+      assert.equal(await starred.evaluate(c => getComputedStyle(c.querySelector('.lbc-star')).opacity), '0', `${theme}：1031 起已收藏平时也不常显`);
+      await starred.hover(); await S.settle(200);
       const st = await starred.evaluate(c => { const s = getComputedStyle(c.querySelector('.lbc-star')); return { op: s.opacity, bg: s.backgroundColor }; });
-      // 1021 设计稿：已收藏 = 实心圆（浅色主题黑底白星、深色主题反过来）并常显（原来是透明底小黄星）
-      assert.ok(st.op === '1' && !/rgba\(0, 0, 0, 0\)|transparent/.test(st.bg), `${theme}：已收藏常驻实心圆星 ${JSON.stringify(st)}`);
+      assert.ok(st.op === '1' && !/^rgb\(34, 34, 34\)|^rgb\(20, 20, 20\)/.test(st.bg), `${theme}：悬停已收藏出白底小圆黑星 ${JSON.stringify(st)}`);
+      await S.scrollTo(0); await S.settle(80);
+      await card.hover(); await S.settle(300);
+      assert.equal(await card.evaluate(c => getComputedStyle(c.querySelector('.lbc-star')).opacity), '1', `${theme}：悬停出⭐`);
       // ⑤ 系列帖标题
       const series = await page.evaluate(() => [...document.querySelectorAll('.lbc-ctitle.is-series')].map(e => [e.textContent, e.title]));
       const law = series.filter(([, full]) => full.startsWith('【悉尼法学院'));
@@ -110,10 +112,10 @@ const openIndexEdit = async page => { await page.click('.lb-manage'); await page
       await row(page, '游戏/塞尔达').dragTo(row(page, ''), { targetPosition: { x: 60, y: 14 } }); await S.settle(150);
       ed = await calls(S, 'indexEdit');
       assert.deepEqual(ed.at(-1).slice(1), ['move', '游戏/塞尔达', { to: '' }], `${theme}：拖到全部 = 提到第一级`);
-      // 第 3 级下面不让放：不调
-      const n0 = (await calls(S, 'indexEdit')).length;
+      // 第 3 级下面不让建第 4 级：拖到中间自动退化为同级插入（美食/菜谱 下面），绝不建成 美食/菜谱/牛排 的子类
       await row(page, '工程').dragTo(row(page, '美食/菜谱/牛排'), { targetPosition: { x: 60, y: 14 } }); await S.settle(150);
-      assert.equal((await calls(S, 'indexEdit')).length, n0, `${theme}：超过 3 级不调`);
+      ed = await calls(S, 'indexEdit');
+      assert.equal(ed.at(-1).slice(1)[2].to, '美食/菜谱', `${theme}：第 3 级拖入退化为同级，不建第 4 级 ${JSON.stringify(ed.at(-1))}`);
       // 双击改名
       await row(page, '工程').locator('.lbi-label').dblclick(); await S.settle(60);
       await page.fill('.lbi-rename', '工程笔记'); await page.keyboard.press('Enter'); await S.settle(150);

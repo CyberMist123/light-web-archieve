@@ -297,7 +297,7 @@ def probe_state(obj: Path) -> str:
         if m.get("gone"):
             # 1008（B3-P2）：原帖打不开 = 终态，不算没查清；每 30 天游客复查一次，以后再看到就翻回来
             gone_at = shared._parse_dt(m.get("gone_at"), None)
-            if gone_at and datetime.now().astimezone() - gone_at < timedelta(days=GONE_RECHECK_DAYS):
+            if gone_at and shared._now_local() - gone_at < timedelta(days=GONE_RECHECK_DAYS):
                 return "gone"
             return "unprobed"
         if m.get("ok") and not m.get("download_error"):

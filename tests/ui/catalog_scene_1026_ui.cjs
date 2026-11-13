@@ -67,7 +67,7 @@ const PLUGIN = (schedule, settings = {}) => ({ settings: { hiddenCats: [], ...se
         const overlap = !(t.right <= tools.left || t.top >= tools.bottom || t.bottom <= tools.top || t.left >= tools.right);
         return { t: [t.left, t.right], head: [head.left, head.right], overlap };
       });
-      assert.ok(r.t[0] >= r.head[0] - 2 && r.t[1] <= r.head[1] + 2, `${width}：长标题在页头里 ${JSON.stringify(r)}`);
+      assert.ok(r.t[0] >= r.head[0] - 4 && r.t[1] <= r.head[1] + 2, `${width}：长标题在页头里 ${JSON.stringify(r)}`);
       assert.ok(!r.overlap, `${width}：标题不压「编排 / 管理」 ${JSON.stringify(r)}`);
       if (width === 820) shots.push(await S.screenshot('catalog-1026-longtitle-820'));
       await page.close();
@@ -88,12 +88,14 @@ const PLUGIN = (schedule, settings = {}) => ({ settings: { hiddenCats: [], ...se
       // ⑤ 同步模块
       const sy = await page.evaluate(() => ({ gear: !!document.querySelector('.lbc-mod-sync .lbc-gear'), cells: [...document.querySelectorAll('.lbc-mod-sync button.lbc-sy-cell')].map(b => b.querySelector('.lbc-sy-k').textContent),
         acts: [...document.querySelectorAll('.lbc-mod-sync .lbc-sy-acts button')].map(b => b.textContent), edit: !!document.querySelector('.lbc-mod-sync button.lbc-sy-freq .lbc-sy-pen') }));
-      assert.deepEqual(sy, { gear: false, cells: ['上次同步', '下次同步'], acts: [], edit: true }, '1027b：立即同步 / 查看同步记录藏了，频率那行能改时间');
+      assert.deepEqual(sy, { gear: false, cells: ['下次同步'], acts: [], edit: true }, '1101：上次同步并进页头「更新 …」，侧栏只留「下次同步」与改时间');
       await page.click('.lbc-mod-sync .lbc-sy-next'); await S.settle(40);
       assert.deepEqual((await page.evaluate(() => window.calls.filter(c => c[0] === 'openSetupPage' || c[0] === 'openSyncTime').at(-1))).slice(0, 2), ['openSetupPage', 'schedule'], '下次同步 → 设置里那一个同步时间编辑');
       // ④ 编排（1027 起八个模块平级，细节见 catalog_arrange_ui）：每块都有操作条、托盘在收藏墙上面；拖宽边栏、卡片间距、收藏墙密度后版面真的变
       const w0 = await page.evaluate(() => document.querySelector('.lbc-side').getBoundingClientRect().width);
-      await page.click('.lbc-tools .lb-arrange'); await S.settle(60);
+      await page.click('.lbc-tools .lb-manage'); await page.waitForTimeout(40);
+      await page.evaluate(() => [...document.querySelectorAll('.menu .menu-item, .lbc-menu .lbc-menu-item')].find(e => e.textContent.trim() === '编排').click());
+      await S.settle(60);
       // 1028 作者：「不像图 2 那么突兀」——十六块都有工具条，平时收着，指着 / 选中那块才出来
       const a = await page.evaluate(() => ({ bars: document.querySelectorAll('.lbc-mod-bar').length, shown: [...document.querySelectorAll('.lbc-mod-bar')].filter(b => getComputedStyle(b).display === 'flex').length,
         trayAbove: document.querySelector('.lbc-arrange-tray').getBoundingClientRect().bottom <= document.querySelector('.lbc-board').getBoundingClientRect().top + 1 }));

@@ -84,13 +84,34 @@ async function open(browser, { width = 1280, height = 900, theme = 'light', idx,
   const S = await shell.page(page, { host: 'page-reading', kind: 'catalog', theme, data, files, plugin: PLUGIN, mobile });
   return { page, S };
 }
-const tabs = page => page.evaluate(() => [...document.querySelectorAll('.lbc-cats .lbc-cat')].map(b => ({ text: b.textContent, on: b.classList.contains('is-active') })));
+const tabs = async page => {
+  await page.evaluate(() => document.querySelector('.lbc-catpick')?.click());
+  await page.waitForTimeout(40);
+  const items = await page.evaluate(() => [...document.querySelectorAll('.menu .menu-item, .lbc-menu .lbc-menu-item')]
+    .map(b => { const raw = (b.querySelector('.menu-item-title') || b).textContent.trim(); return { text: raw.replace(/^✓\s*/, '').replace(/(?:（\d+）|\s+\d+)$/, ''), on: /^✓/.test(raw) || b.getAttribute('aria-checked') === 'true' }; })
+    .filter(x => x.text && x.text !== '整理分类…'));
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(20);
+  return items;
+};
 const inIndex = page => page.evaluate(() => document.querySelector('.lbc-wrap').classList.contains('is-indexview'));
 const chips = page => page.evaluate(() => [...document.querySelectorAll('.lbc-subcats .lbc-subcat')].map(b => ({ text: b.textContent, on: b.classList.contains('is-active'), path: b.dataset.path })));
 const cardTitles = page => page.evaluate(() => [...document.querySelectorAll('.lbc-grid .lbc-card .lbc-ctitle')].map(e => e.textContent));
-// 1031：页头视图开关去掉了——索引编辑从「管理 → 索引编辑」进
+// 1031：页头视图开关去掉了——索引编辑从「管理 → 索引编辑」进；1113：顶栏分类从 .lbc-catpick 下拉选
 const openIndexEdit = async page => { await page.click('.lb-manage'); await page.waitForTimeout(60); await page.evaluate(() => [...document.querySelectorAll('.menu .menu-item, .lbc-menu .lbc-menu-item')].find(e => e.textContent.trim().endsWith('索引编辑')).click()); };
-const clickTab = async (page, text) => { if (text === '索引') { await openIndexEdit(page); return; } await page.evaluate(t => [...document.querySelectorAll('.lbc-cats .lbc-cat')].find(x => x.textContent === t)?.click(), text); };
+const clickTab = async (page, text) => {
+  if (text === '索引') { await openIndexEdit(page); return; }
+  if (text === '全部' && await inIndex(page)) {
+    await page.evaluate(() => (document.querySelector('.lbi-done') || [...document.querySelectorAll('.lbc-ctl .lbc-scope-tab')].find(b => b.textContent.trim() === '全部'))?.click());
+    return;
+  }
+  await page.evaluate(() => document.querySelector('.lbc-catpick')?.click());
+  await page.waitForTimeout(40);
+  await page.evaluate(t => [...document.querySelectorAll('.menu .menu-item, .lbc-menu .lbc-menu-item')].find(e => {
+    const label = (e.querySelector('.menu-item-title') || e).textContent.trim().replace(/^✓\s*/, '').replace(/(?:（\d+）|\s+\d+)$/, '');
+    return label === t;
+  })?.click(), text);
+};
 const treeRows = page => page.evaluate(() => [...document.querySelectorAll('.lbi-panel .lbi-row')].map(r => ({ path: r.dataset.path, text: r.querySelector('.lbi-label').textContent,
   cls: r.className, acts: [...r.querySelectorAll('.lbi-acts button')].map(b => b.textContent) })));
 const clickRow = async (page, path) => { await page.evaluate(p => [...document.querySelectorAll('.lbi-row')].find(n => n.dataset.path === p).querySelector('.lbi-label').click(), path); };
@@ -110,8 +131,8 @@ const calls = async (S, name) => (await S.calls()).filter(c => c[0] === name);
       const names = (await tabs(page)).map(t => t.text);
       // 1021：分类行只放「全部 + 分类」；范围（今日新增 / 已收藏 / 视频 / 附件）在控制行，「索引」是视图切换的第三项
       // 1026：类型（图文 / 视频 / 附件）单独一组；1031 视图开关去掉了
-      const fixedNames = await page.evaluate(() => [...document.querySelectorAll('.lbc-ctl .lbc-scope-tab, .lbc-ctl .lbc-type-tab')].map(b => b.textContent));
-      for (const fixed of ['全部', '今日新增', '已收藏', '图文', '视频', '附件']) assert.ok(fixedNames.includes(fixed), `${theme}：固定入口「${fixed}」还在 ${fixedNames}`);
+      const fixedNames = await page.evaluate(() => [...document.querySelectorAll('.lbc-ctl .lbc-scope-tab, .lbc-ctl .lbc-type-tab, .lbc-ctl .lbc-catpick')].map(b => b.textContent));
+      for (const fixed of ['全部', '今日新增', '已收藏', '分类', '视频', '文件']) assert.ok(fixedNames.includes(fixed), `${theme}：固定入口「${fixed}」还在 ${fixedNames}`);
       assert.deepEqual(names, ['全部', '做饭', 'AI', '旅行', '悉尼', '学习', '家居', '未归类'], `${theme}：分类 = 全部 + 索引第一级（0 篇的不出）+ 未归类`);
       // ② 大类 → 二级小标签
       await clickTab(page, '做饭'); await S.settle();
@@ -143,7 +164,7 @@ const calls = async (S, name) => (await S.calls()).filter(c => c[0] === name);
       assert.ok(virt.cls.includes('is-virtual') && /AI 建/.test(virt.text) && virt.acts.slice(0, 2).join() === '保留,不要', `${theme}：AI 建的子类 ${JSON.stringify(virt)}`);
       await clickFold(page, 'AI'); await S.settle();
       rows = await treeRows(page);
-      assert.ok(rows.find(r => r.path === 'AI/伴侣' && /wiki/.test(r.text)), `${theme}：展开 AI，wiki 小标 ${JSON.stringify(rows.map(r => r.text))}`);
+      assert.ok(rows.find(r => r.path === 'AI/伴侣' && !/wiki/.test(r.text)), `${theme}：展开 AI 子类（已移除旧分类 wiki 角标） ${JSON.stringify(rows.map(r => r.text))}`);
       await clickRow(page, '做饭/家常菜'); await S.settle();
       assert.equal((await cardTitles(page)).length, count('做饭/家常菜'), `${theme}：点「家常菜」右边只剩这几篇`);
       const head = await page.evaluate(() => document.querySelector('.lbi-head').textContent);
@@ -184,7 +205,7 @@ const calls = async (S, name) => (await S.calls()).filter(c => c[0] === name);
       await page.evaluate(() => document.querySelector('.lbi-facet[data-name="红烧"]').click()); await S.settle();
       assert.equal((await cardTitles(page)).length, home[0].count, `${theme}：选「红烧」只剩这几篇`);
       const tagText = await page.evaluate(() => [...document.querySelectorAll('.lbc-grid .lbc-card .lbc-ftags')].map(e => e.hidden ? '' : e.textContent));
-      assert.ok(tagText.length && tagText.every(t => t.includes('红烧')), `${theme}：卡片上小字有细分标签 ${tagText}`);
+      assert.ok(tagText.length && tagText.every(t => t === ''), `${theme}：1101 起卡片标题下不露细分标签灰字 ${tagText}`);
       fc = await page.evaluate(() => [...document.querySelectorAll('.lbi-facets .lbi-facet')].map(b => b.textContent));
       assert.equal(fc.find(t => t.startsWith('快手')), '快手' + both.length, `${theme}：别的标签显示同时有的篇数 ${fc}`);
       await page.evaluate(() => document.querySelector('.lbi-facet[data-name="快手"]').click()); await S.settle();

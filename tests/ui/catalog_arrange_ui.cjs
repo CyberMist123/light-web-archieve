@@ -51,15 +51,17 @@ const center = r => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
       const page = await browser.newPage({ viewport: { width: 1400, height: 1500 } });
       const S = await shell.page(page, { host: 'page-reading', kind: 'catalog', theme, data, resources, plugin: plugin(), files });
       await page.evaluate(() => document.fonts.ready); await S.settle(80);
-      // ① 胶囊位置；平时没有操作条 / 托盘；默认比例
-      const pos = await page.evaluate(() => { const a = document.querySelector('.lbc-tools .lb-arrange').getBoundingClientRect(), m = document.querySelector('.lbc-tools .lb-manage').getBoundingClientRect(); return { a: a.right, m: m.left, h: a.height, bars: document.querySelectorAll('.lbc-mod-bar').length, tray: getComputedStyle(document.querySelector('.lbc-arrange-tray')).display }; });
-      assert.ok(pos.a <= pos.m, `${theme}：编排在管理左边 ${JSON.stringify(pos)}`); assert.equal(Math.round(pos.h), 40);   // 1031：和问收藏 / Wiki 一样的 40px 方框按钮
+      // ① 1031 起「编排」并进右上角「…」菜单；平时没有操作条 / 托盘；默认比例
+      const pos = await page.evaluate(() => { const m = document.querySelector('.lbc-tools .lb-manage').getBoundingClientRect(); return { h: m.height, bars: document.querySelectorAll('.lbc-mod-bar').length, tray: getComputedStyle(document.querySelector('.lbc-arrange-tray')).display }; });
+      assert.ok(Math.round(pos.h) >= 32 && Math.round(pos.h) <= 46, `${theme}：右上角管理钮高度 ${JSON.stringify(pos)}`);
       assert.equal(pos.bars, 0, '平时不建操作条'); assert.equal(pos.tray, 'none');
       const side0 = await R(page, '.lbc-side'), wall0 = await R(page, '.lbc-board-main');
       const ratio = side0.width / (side0.width + wall0.width);
       assert.ok(ratio > 0.3 && ratio < 0.34, `默认边栏 ≈ 4/12 ${ratio}`);
-      // ② 进编排
-      await page.click('.lbc-tools .lb-arrange'); await S.settle(60);
+      // ② 进编排（点「… → 编排」）
+      await page.click('.lbc-tools .lb-manage'); await page.waitForTimeout(40);
+      await page.evaluate(() => [...document.querySelectorAll('.menu .menu-item, .lbc-menu .lbc-menu-item')].find(e => e.textContent.trim() === '编排').click());
+      await S.settle(60);
       const on = await page.evaluate(() => ({ cls: document.querySelector('.lbc-wrap').classList.contains('is-arranging'),
         bars: document.querySelectorAll('.lbc-mod-bar').length, shown: [...document.querySelectorAll('.lbc-mod-bar')].filter(b => getComputedStyle(b).display === 'flex').length,
         tray: getComputedStyle(document.querySelector('.lbc-arrange-tray')).display,
@@ -164,18 +166,24 @@ const center = r => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
       await page2.close();
     }
     // ⑦ 手机 / 插件没开 / 星标页：没有「编排」
+    const hasArrangeItem = async page => {
+      const m = await page.$('.lbc-tools .lb-manage');
+      if (!m) return false;
+      await m.click(); await page.waitForTimeout(40);
+      return page.evaluate(() => [...document.querySelectorAll('.menu .menu-item, .lbc-menu .lbc-menu-item')].some(e => e.textContent.trim() === '编排'));
+    };
     {
       const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
       const S = await shell.page(page, { host: 'page-reading', kind: 'catalog', theme: 'light', data, resources, files, mobile: true });
       await S.settle(60);
-      assert.equal(await page.$('.lb-arrange'), null, '手机没有编排');
+      assert.equal(await hasArrangeItem(page), false, '手机没有编排');
       await page.close();
     }
     {
       const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
       const S = await shell.page(page, { host: 'page-reading', kind: 'catalog', theme: 'light', data, resources, files, plugin: null });
       await S.settle(60);
-      assert.equal(await page.$('.lb-arrange'), null, '插件没开：只读，没有编排');
+      assert.equal(await hasArrangeItem(page), false, '插件没开：只读，没有编排');
       assert.ok(await page.$('.lbc-m-token'), '边栏照默认摆');
       assert.deepEqual(await S.pageErrors(), []);
       await page.close();
@@ -184,7 +192,7 @@ const center = r => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
       const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
       const S = await shell.page(page, { host: 'page-reading', kind: 'starred', theme: 'light', data: { ...data, items: data.items.map(x => ({ ...x, starred: true })) }, resources, files, plugin: plugin() });
       await S.settle(60);
-      assert.equal(await page.$('.lb-arrange'), null, '星标页没有编排');
+      assert.equal(await hasArrangeItem(page), false, '星标页没有编排');
       await page.close();
     }
     console.log('PASS catalog_arrange_ui 1027：编排胶囊在管理左边 · 默认边栏 16/48 · 十六块工具条（指着才出）+ 编排条 + 列边 · 真拖：最近导入并排到标题右边、标题进边栏 · 真拖边 +8 格 · 调整在模块里展开（最近导入 2 条）· Aa 样式间距 / 大小生效（共享令牌）· × / ＋ · Esc · 存进 catalogLayout 并按存的重开 · 手机 / 没插件 / 星标页无编排（截图 ' + shots.map(f => path.basename(f)).join(' ') + '）');

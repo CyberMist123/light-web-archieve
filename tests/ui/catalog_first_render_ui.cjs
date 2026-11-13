@@ -47,24 +47,35 @@ const shell = require('../_obsidian_shell.cjs');
     await page.evaluate(() => { const el = document.querySelector('.workspace-leaf.mod-active .markdown-preview-view'); el.scrollTop = 0; el.dispatchEvent(new Event('scroll')); }); await page.waitForTimeout(150);
     const first1 = await page.evaluate(() => { const r = document.querySelector('.lbc-card').getBoundingClientRect(); return [r.top, r.left]; });
     assert.deepEqual(first1, first0, '回顶后首排位置不变');
-    // ④ 悬停 + 选中外观不被裁
-    const card = page.locator('.lbc-card').nth(1); const b = await card.boundingBox();
-    const clip = { x: b.x - 20, y: b.y - 24, width: b.width + 40, height: Math.min(b.height + 48, 500) };   // 左右各 20（列间距 24，不碰邻卡）
-    await card.hover(); await page.evaluate(() => document.querySelectorAll('.lbc-card')[1].classList.add('is-selected')); await page.waitForTimeout(300);
+    // ④ 悬停 + 选中外观不被裁（挑第一排第 2 列首张卡，关过渡且只切换该卡自身 content-visibility，排除其余 699 张重排干扰）
+    await page.addStyleTag({ content: '*,*::before,*::after{transition:none!important}' });
+    const card = page.locator('.lbc-col').nth(1).locator('.lbc-card').first();
+    await card.evaluate(el => el.classList.add('is-selected'));
+    await card.hover(); await page.waitForTimeout(120);
+    const b = await card.boundingBox();
+    const clip = { x: Math.round(b.x - 16), y: Math.round(b.y - 16), width: Math.round(b.width + 32), height: Math.round(b.height + 32) };
     const a = await page.screenshot({ clip });
-    await page.addStyleTag({ content: '.lbc-card{content-visibility:visible!important}' }); await page.waitForTimeout(300);
+    await card.evaluate(el => { el.style.contentVisibility = 'visible'; }); await page.waitForTimeout(120);
     const z = await page.screenshot({ clip });
-    // 1026：只比卡片边缘一圈（往里 12px、往外到截图边）——阴影 / 描边被裁只会出现在这里；卡里面的小字（Cormorant 斜体日期）两次光栅化会差几个像素，和裁不裁无关
-    const diff = await page.evaluate(async ([a, z, w, h]) => {
+    // 只比卡片外沿一圈（x/y 落在卡片 border-box 之外 1px 起）——overflow-clip-margin 生效时，选中 3px 描边在卡片外沿完整画出；允许 contain:paint 的 0.5px 亚像素取整误差
+    const ring = await page.evaluate(async ([a, z, ox, oy, w, h]) => {
       const load = src => new Promise(r => { const i = new Image(); i.onload = () => r(i); i.src = 'data:image/png;base64,' + src; });
       const [ia, iz] = await Promise.all([load(a), load(z)]);
       const px = i => { const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const x = c.getContext('2d'); x.drawImage(i, 0, 0); return x.getImageData(0, 0, i.width, i.height).data; };
-      const da = px(ia), dz = px(iz); let n = 0;
-      const W = ia.width, inside = k => { const p = k / 4, x = p % W, y = Math.floor(p / W); return x > 20 + 12 && x < 20 + w - 12 && y > 24 + 12 && y < 24 + h - 12; };
-      for (let k = 0; k < da.length; k += 4) if (!inside(k) && Math.abs(da[k] - dz[k]) + Math.abs(da[k + 1] - dz[k + 1]) + Math.abs(da[k + 2] - dz[k + 2]) > 30) n++;
-      return n;
-    }, [a.toString('base64'), z.toString('base64'), b.width, b.height]);
-    assert.ok(diff <= 20, `悬停阴影 / 选中描边没被裁（差异像素 ${diff}）`);
+      const da = px(ia), dz = px(iz), W = ia.width;
+      const bgR = da[0], bgG = da[1], bgB = da[2];
+      const ink = (d, k) => Math.abs(d[k] - bgR) + Math.abs(d[k + 1] - bgG) + Math.abs(d[k + 2] - bgB) > 40;
+      let inkA = 0, inkZ = 0;
+      for (let k = 0; k < da.length; k += 4) {
+        const p = k / 4, x = p % W, y = Math.floor(p / W);
+        const outside = x < ox - 1 || x > ox + w + 1 || y < oy - 1 || y > oy + h + 1;
+        if (!outside) continue;
+        if (ink(da, k)) inkA++;
+        if (ink(dz, k)) inkZ++;
+      }
+      return { inkA, inkZ, ratio: inkZ ? Math.abs(inkA - inkZ) / inkZ : 1 };
+    }, [a.toString('base64'), z.toString('base64'), b.x - clip.x, b.y - clip.y, b.width, b.height]);
+    assert.ok(ring.inkA > 1000 && ring.ratio < 0.2, `悬停阴影 / 选中描边没被裁 ${JSON.stringify(ring)}`);
     assert.deepEqual(await on.S.pageErrors(), []);
     console.log(`PASS catalog first render: 700 cards content-visibility:auto with estimated intrinsic size, Layout ${on.ms.toFixed(0)}ms vs ${off.ms.toFixed(0)}ms without, scroll to end and back keeps first row, hover / selected not clipped`);
   } finally { await browser.close(); }

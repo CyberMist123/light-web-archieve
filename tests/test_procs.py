@@ -194,6 +194,9 @@ time.sleep(60)
         kid, excl, grand = (int(x) for x in root.stdout.readline().split())
         pids = [kid, excl, grand]
         real = procs.process_table
+        snap = real()
+        excl_tree = set(procs.select_kill_pids(snap, excl, exclude=()))
+        expected = set(procs.select_kill_pids(snap, root.pid, exclude=())) - excl_tree
         # 把「excl」那个 python 的映像名改成读取服务的名字（真进程，只是表里换个名）
         def renamed():
             return [{**p, "name": "link-brain-reader.exe"} if p["pid"] == excl else p for p in real()]
@@ -202,7 +205,8 @@ time.sleep(60)
             killed = procs.kill_tree(root.pid)
         finally:
             procs.process_table = real
-        assert set(killed) == {root.pid, kid}
+        assert {root.pid, kid} <= set(killed) and set(killed) == expected
+        assert not (set(killed) & excl_tree), "排除子树里的进程一个都不能杀"
         root.wait(timeout=10)
         assert procs.wait_gone(kid)
         assert _alive(excl) and _alive(grand), "读取服务和它的子进程（浏览器）不许被带走"
@@ -210,7 +214,7 @@ time.sleep(60)
         if root.poll() is None:
             root.kill()
         for pid in pids:
-            procs._terminate(pid)
+            procs.kill_tree(pid, exclude=())
 
 
 def test_enrich_kill_tree_goes_through_procs(monkeypatch):

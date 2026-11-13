@@ -334,6 +334,20 @@ def test_version_single_source():
     assert re.fullmatch(r"\d+\.\d+\.\d+([.-][0-9A-Za-z.-]+)?", py), f"pyproject.toml 的版本号不合法：{py}"
     assert py == plugin, (f"版本号两处不一致：pyproject.toml={py}，obsidian-plugins/link-brain-actions/manifest.json={plugin}。"
                           "以 pyproject.toml 为准，把 manifest.json 改成一样（CHANGELOG 顶上的规矩；发布工作流也会核）")
+    # 1114：backend-install.js 的 BACKEND_RELEASE 必须带合法版本（不高于当前 pyproject）与 64 位 sha256，防止发版或手改留半截坏配置
+    bi = (ROOT / "obsidian-plugins" / "link-brain-actions" / "backend-install.js").read_text("utf-8")
+    block_m = re.search(r"const BACKEND_RELEASE = \{([\s\S]*?)\n\};", bi)
+    assert block_m, "backend-install.js 缺少 BACKEND_RELEASE 常量块"
+    blk = block_m.group(1)
+    bver = (re.search(r"version:\s*'([^']+)'", blk) or [None, ""])[1]
+    wurl = (re.search(r"wheelUrl:\s*'([^']+)'", blk) or [None, ""])[1]
+    wsha = (re.search(r"wheelSha256:\s*'([0-9a-f]{64})'", blk) or [None, ""])[1]
+    lurl = (re.search(r"lockUrl:\s*'([^']+)'", blk) or [None, ""])[1]
+    lsha = (re.search(r"lockSha256:\s*'([0-9a-f]{64})'", blk) or [None, ""])[1]
+    assert bver and wsha and lsha, "backend-install.js 的 BACKEND_RELEASE 缺少合法版本号或 64 位 wheelSha256 / lockSha256"
+    assert f"/releases/download/v{bver}/link_brain-{bver}-py3-none-any.whl" in wurl and lurl.endswith(f"/releases/download/v{bver}/requirements.lock")
+    assert tuple(int(x) for x in bver.split("-")[0].split(".")) <= tuple(int(x) for x in py.split("-")[0].split(".")), (
+        f"BACKEND_RELEASE.version={bver} 高于 pyproject.toml={py}")
     import link_brain
     assert link_brain.__version__ == py, (f"link_brain.__version__={link_brain.__version__} 和 pyproject.toml={py} 不一致："
                                           "改了版本号要重新 `pip install -e .`（包元数据是装的时候记的）")

@@ -27,7 +27,7 @@ const log = (...a) => console.log(...a);
       const tag = host === 'page-live' ? '实时预览' : '阅读视图';
       // ── ① 守卫 + ② C1 红 ──
       let page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-      let S = await shell.page(page, { host, kind: 'catalog', rev: REV, data });
+      let S = await shell.page(page, { host, runner: 'dataview', kind: 'catalog', rev: REV, data });
       const g = await S.guards();
       assert.equal(g.containerInlineOverflowX, 'auto', `${tag}：dataviewjs 容器要有 Dataview 写的行内 overflow-x:auto`);
       assert.equal(g.containerComputedOverflowY, 'auto', `${tag}：overflow-x:auto 让容器成了滚动容器（overflow-y 计算值 auto）`);
@@ -79,7 +79,7 @@ const log = (...a) => console.log(...a);
 
       // ── ② C4 红 ──
       page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-      S = await shell.page(page, { host, kind: 'catalog', rev: REV, data });
+      S = await shell.page(page, { host, runner: 'dataview', kind: 'catalog', rev: REV, data });
       const c4 = await S.probeFocusAfterRerun({ input: '.lbc-search', text: 'kafei', reruns: 3 });
       results[`C4 ${tag}（041aca9）`] = c4;
       log(`C4 重跑失焦 ${tag} @${REV}:`, JSON.stringify(c4));
@@ -97,7 +97,7 @@ const mount = ${useHost ? "LB.mountHost('probe-host')" : 'dv.container'};
 const wrap = mount.createEl('div', { cls: 'lbc-wrap' });
 wrap.createEl('input', { cls: 'probe-input', type: 'search' });
 LB.keep(wrap, { version: await LB.data.version() });`;
-        S = await shell.page(page, { host, code, data });
+        S = await shell.page(page, { host, runner: 'dataview', code, data });
         const r = await S.probeFocusAfterRerun({ input: '.probe-input', text: 'kafei', reruns: 3 });
         results[`C4 对照 ${tag} ${useHost ? 'mountHost' : '挂在容器里'}`] = r;
         log(`C4 对照 ${tag}（${useHost ? '地基 mountHost' : '挂在容器里'}）:`, JSON.stringify(r));
@@ -115,7 +115,7 @@ LB.keep(wrap, { version: await LB.data.version() });`;
     // ── ⑤ 真 Chromium 的失焦事件（_fakedom 照它做）：Dataview 重跑 innerHTML='' 时，容器里有焦点的输入框同步收到 blur（还连着文档）+ 冒泡的 focusout ──
     {
       const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
-      const S = await shell.page(page, { host: 'page-reading', data, code: `
+      const S = await shell.page(page, { host: 'page-reading', runner: 'dataview', data, code: `
 if (!dv.container.querySelector('.probe-input')) {
   const i = dv.container.createEl('input', { cls: 'probe-input' });
   window.__blurLog = window.__blurLog || [];
@@ -140,7 +140,7 @@ if (!dv.container.querySelector('.probe-input')) {
       const twoCol = '<div class="lb-note"><div class="lb-side"><div class="lb-carousel"></div></div><div class="lb-main"><div class="lb-scroll"><p>正文</p></div></div></div>';
       for (const [label, mdHtml, rev] of [['单栏 @' + BASE, single, BASE], ['左栏（生产结构，当前资产）', twoCol, null]]) {
         const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-        const S = await shell.note(page, { kind: 'annotate', rev, mdHtml, files, params: { itemId: 'xhs-n1', notePath: NOTE } });
+        const S = await shell.note(page, { runner: 'dataview', kind: 'annotate', rev, mdHtml, files, params: { itemId: 'xhs-n1', notePath: NOTE } });
         await page.click('.lba-annot-input');
         await page.keyboard.type('正在打的');
         await S.rerun();
@@ -165,7 +165,7 @@ if (!dv.container.querySelector('.probe-input')) {
 
     // ── ④ 笔记页 / 设置窗 宿主能起 ──
     let page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-    let S = await shell.note(page, { variant: 'background', mdHtml: '<div class="lb-note"><div class="lb-side"><div class="lb-carousel"></div></div><div class="lb-main"><div class="lb-scroll"><p>正文</p></div></div></div>' });
+    let S = await shell.note(page, { runner: 'dataview', variant: 'background', mdHtml: '<div class="lb-note"><div class="lb-side"><div class="lb-carousel"></div></div><div class="lb-main"><div class="lb-scroll"><p>正文</p></div></div></div>' });
     const note = await page.evaluate(() => ({
       xhs: !!document.querySelector('.workspace-leaf.mod-active .markdown-preview-view.xhs-note.link-brain'),
       bg: (() => { const l = [...document.querySelectorAll('.workspace-split.mod-root .workspace-leaf')].find(x => !x.classList.contains('mod-active')); return l ? { shown: l.isShown(), display: getComputedStyle(l).display } : null; })(),

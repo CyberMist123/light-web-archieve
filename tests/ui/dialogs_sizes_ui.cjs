@@ -271,19 +271,22 @@ if (require.main === module) (async () => {
       const S = await shell.page(page, { host: 'page-reading', kind: 'catalog', theme, data, plugin: { settings: { hiddenCats: [] } }, pluginInit: p => { delete p.showMenu; } });
       await extraCss(page);
       await S.settle(60);
-      // 存成选集：卡片右键 →「给 AI（存成选集）」
+      // 卡片右键菜单 + 多选栏「存成选集」（1101 起右键不再放存成选集，改从多选栏打开）
       await page.click('.lbc-card', { button: 'right' }); await S.settle();
       const hasMenu = await page.evaluate(() => !!document.querySelector('.lbc-menu'));
       if (hasMenu) {
         note(`目录页 卡片右键菜单 ${theme} ${w}`, await page.evaluate(probe, ['.lbc-menu', { fit: true }]));
         if (w === 390) await shot(page, `dialogs-catalog-ctxmenu-${theme}-${w}`);
-        await page.evaluate(() => [...document.querySelectorAll('.lbc-menu .lbc-menu-item')].find(b => /存成选集/.test(b.textContent))?.click()); await S.settle();
+        await page.keyboard.press('Escape'); await S.settle();
       }
+      await page.evaluate(() => document.querySelector('.lbc-card .lbc-check')?.click()); await S.settle(60);
+      await page.evaluate(() => document.querySelector('.lbc-selbar .lbc-aisel')?.click()); await S.settle(60);
       if (await page.evaluate(() => !!document.querySelector('.lbc-dialog'))) {
         note(`目录页 存成选集 ${theme} ${w}`, await page.evaluate(probe, ['.lbc-dialog', { fit: true, pad: true }]));
         if (w === 390 || w === 1200) await shot(page, `dialogs-catalog-dialog-${theme}-${w}`);
         await page.evaluate(() => document.querySelectorAll('.lbc-dialog-back').forEach(e => e.remove()));
       } else problems.push(`目录页 ${w}：存成选集小窗没打开`);
+      await page.keyboard.press('Escape'); await S.settle(40);
       // 管理菜单（自制）
       if (await page.isVisible('.lbc-manage')) {
         await page.click('.lbc-manage'); await S.settle();
@@ -298,11 +301,16 @@ if (require.main === module) (async () => {
         if (w === 390) await shot(page, `dialogs-catalog-time-${theme}-${w}`);
         await page.keyboard.press('Escape'); await S.settle();
       }
-      // 编排条
-      if (await page.isVisible('.lbc-arrange')) {
-        await page.click('.lbc-arrange'); await S.settle(80);
-        note(`目录页 编排条 ${theme} ${w}`, await page.evaluate(probe, ['.lbc-arrange-tray', {}]));
-        if (w === 390 || w === 900) await shot(page, `dialogs-catalog-arrange-${theme}-${w}`);
+      // 编排条（1031 起从「… → 编排」进入）
+      if (await page.isVisible('.lbc-manage')) {
+        await page.click('.lbc-manage'); await S.settle();
+        const opened = await page.evaluate(() => { const it = [...document.querySelectorAll('.menu .menu-item, .lbc-menu .lbc-menu-item')].find(e => e.textContent.trim() === '编排'); if (it) { it.click(); return true; } return false; });
+        if (opened) {
+          await S.settle(80);
+          note(`目录页 编排条 ${theme} ${w}`, await page.evaluate(probe, ['.lbc-arrange-tray', {}]));
+          if (w === 390 || w === 900) await shot(page, `dialogs-catalog-arrange-${theme}-${w}`);
+          await page.keyboard.press('Escape'); await S.settle(40);
+        } else { await page.keyboard.press('Escape'); await S.settle(20); }
       }
       const errs = await S.pageErrors();
       assert.deepEqual(errs, [], `目录页 ${w}：页面报错`);

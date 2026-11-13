@@ -169,7 +169,7 @@ def test_order_never_checked_first_then_oldest(guest_env, monkeypatch):
 
 
 def _unseen(sid, **extra):
-    now = datetime.now().astimezone().isoformat(timespec="seconds")
+    now = att._now_local().isoformat(timespec="seconds")
     return _obj(sid, mark={"ok": False, "stage": "guest_unseen", "guest_at": now, "checked_at": now, **extra})
 
 
@@ -182,12 +182,12 @@ def tail_env(monkeypatch, tmp_path):
 
 
 def test_tail_only_looks_at_guest_unseen_and_gone_needs_two_nights(tail_env, monkeypatch, capsys):
+    monkeypatch.setattr(att, "_now_local", lambda: datetime(2026, 10, 9, 4, 30, tzinfo=TZ))
     _unseen("gg01")
     _obj("gg02")  # 没查过的归游客段，收尾段不看
     seen = []
     monkeypatch.setattr(xhs_attachments, "_probe_logged_in", lambda n, t: seen.append(n) or {
         "ok": False, "path": "/explore", "wall": True, "has_note": False, "gone_like": True, "error": "落到 /explore"})
-    monkeypatch.setattr(att, "_now_local", lambda: datetime(2026, 10, 9, 4, 30, tzinfo=TZ))
     assert cli.main(["attachments", "--recheck", "--logged-in-tail"]) == 0
     capsys.readouterr()
     assert seen == ["gg01"] and _mark("gg01")["stage"] == "gone_suspected" and not _mark("gg01").get("gone")

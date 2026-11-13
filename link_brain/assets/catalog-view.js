@@ -740,11 +740,13 @@ ${LB.brandCss('.lbc-title', '.lbc-engr')}
 .lbc-wrap:not(.is-arranging) .lbc-top .lbc-row:has(.lbc-m-title){display:block!important;padding:8px 0 10px;}
 .lbc-wrap:not(.is-arranging) .lbc-top .lbc-row:has(.lbc-m-title) > .lbc-rcol:has(> .lbc-m-meta:empty){display:none;}
 .lbc-wrap:not(.is-arranging) .lbc-top .lbc-row:has(.lbc-m-title) > .lbc-rcol:has(> .lbc-m-title){width:100%!important;max-width:none!important;margin:0!important;}
-.lbc-titleblock{flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:6px;padding:0 var(--lbc-tools-w,260px) 0 0!important;}
+.lbc-titleblock{flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:6px;padding:0 var(--lbc-tools-w,260px) 0 0!important;--lbc-title-pad:var(--lbc-tools-w,260px);}
+.lbc-top.is-title-clear .lbc-titleblock{padding:0!important;--lbc-title-pad:0px;}
+.lbc-wrap:not(.is-arranging) .lbc-top:not(.is-tools-static) .lbc-titleblock{padding:0 var(--lbc-tools-w,260px) 0 0!important;--lbc-title-pad:var(--lbc-tools-w,260px);}
 .lbc-titlerow{justify-content:flex-start;padding-left:.1em;}
-.lbc-title{font-size:calc(36px * var(--lbc-title-k,1));line-height:1.05;}
-.lbc-top.is-tools-static .lbc-title{font-size:calc(30px * var(--lbc-title-k,1));}
-.lbc-top.is-tools-static .lbc-titleblock{padding:0!important;}
+.lbc-title{font-size:min(calc(36px * var(--lbc-title-k,1)),max(16px,calc((100cqi - var(--lbc-title-pad,var(--lbc-tools-w,260px)) - 12px) / (var(--lbc-title-em,12) * 1.12))));line-height:1.05;}
+.lbc-top.is-tools-static .lbc-title{font-size:min(calc(30px * var(--lbc-title-k,1)),max(16px,calc((100cqi - 12px) / (var(--lbc-title-em,12) * 1.12))));}
+.lbc-top.is-tools-static .lbc-titleblock{padding:0!important;--lbc-title-pad:0px;}
 /* 1101 作者给的样子：「共 2089 篇 · 更新 11/01 00:32」整行 Cormorant 斜体 + 老式数字（设计稿 .header-meta）；搜索时跳出来的「可能相关 N」「同步中」同一个字 */
 .lbc-titleblock .lbc-subline{padding:0;gap:2px 8px;flex-wrap:wrap;font:italic 400 17px/1.3 var(--lb-font-num);color:var(--c-muted);letter-spacing:.01em;}
 /* 1101 作者「字体不统一，请和下面（边栏同步的 10/31 19:07）统一」：齐线数字，不要高低不齐的旧式数字 */

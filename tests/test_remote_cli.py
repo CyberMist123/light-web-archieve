@@ -243,7 +243,8 @@ def test_standalone_process_serves_and_stops_itself_when_disabled(tmp_path):
                 break
             time.sleep(0.2)
         health = rserver.probe_health(port)
-        assert health and health["pid"] == proc.pid
+        from link_brain import procs
+        assert health and health["pid"] in {proc.pid, *procs.descendants(proc.pid)}
         r = httpx.post(f"http://127.0.0.1:{port}/mcp", headers={"Authorization": "Bearer " + token,
                        "Accept": "application/json, text/event-stream"},
                        json={"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "read", "arguments": {"path": AGENT, "max_chars": 50}}})

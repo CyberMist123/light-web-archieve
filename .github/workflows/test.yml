@@ -55,22 +55,31 @@ jobs:
         run: python -m pytest -q
 
   node:
-    name: node 单测
-    runs-on: ubuntu-latest
-    env:
-      TZ: Australia/Sydney
+    name: node 单测 (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
+      - name: 时区钉到和测试样本一致（Linux）
+        if: runner.os == 'Linux'
+        run: echo "TZ=Australia/Sydney" >> "$GITHUB_ENV"
+      - name: 时区钉到和测试样本一致（Windows）
+        if: runner.os == 'Windows'
+        run: tzutil /s "AUS Eastern Standard Time"
       # 1102：插件 main.js 是构建产物（main.src.js + esbuild 打包的 page-host.js）。只装 esbuild（照 package-lock 的版本），
       # 不装 playwright（页面测试照本地规则 SKIP）；核 main.js 是最新构建，不是就红（先 npm run build 再提交）
       - name: 装 esbuild（装在仓库外的临时目录，经 NODE_PATH 找到）
+        shell: bash
         run: |
           ver="$(node -p "require('./package-lock.json').packages['node_modules/esbuild'].version")"
           npm install --prefix "$RUNNER_TEMP/esb" --no-package-lock "esbuild@$ver"
-          echo "NODE_PATH=$RUNNER_TEMP/esb/node_modules" >> "$GITHUB_ENV"
+          echo "NODE_PATH=$(cygpath -w "$RUNNER_TEMP/esb/node_modules" 2>/dev/null || echo "$RUNNER_TEMP/esb/node_modules")" >> "$GITHUB_ENV"
       - name: 插件构建产物是最新的（npm run build:check）
         run: npm run build:check
       - name: node 单测（不装 playwright：页面测试照本地规则 SKIP）

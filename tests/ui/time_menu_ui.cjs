@@ -72,8 +72,9 @@ const sameRow = rs => rs.length > 0 && rs.every(r => Math.abs(r.top - rs[0].top)
         assert.equal(a.rangeShown, false, `${tag}：没选自定义时不露起止`);
         if (width >= 1280) assert.ok(a.core <= 100, `${tag}：排序 + 时间两行高 ≤ 100，实际 ${a.core}`);
         if (oldHeight != null && width >= 1280) assert.ok(a.core < oldHeight / 2, `${tag}：比改前（${oldHeight}px）矮一半以上，实际 ${a.core}`);
-        assert.ok(a.catRow, `${tag}：1027b 同一个弹层里能按分类筛`);
-        assert.ok(a.menu.height <= 900 - 16, `${tag}：加了分类行也不出视口 ${a.menu.height}`);
+        assert.equal(a.catRow, false, `${tag}：1113 分类已独立成顶栏下拉，不再塞进时间菜单`);
+        assert.ok(await page.evaluate(() => !!(document.querySelector('.lbc-catpick') || document.querySelector('.lbc-filters-fold'))), `${tag}：顶栏有独立分类入口`);
+        assert.ok(a.menu.height <= 900 - 16, `${tag}：弹层不出视口 ${a.menu.height}`);
         // ③ 选中态一眼可辨
         assert.notEqual(a.onBg, a.offBg, `${tag}：选中的块背景和没选中的不同`);
         assert.notEqual(a.onColor, a.onBg, `${tag}：选中的块字色和背景不同`);

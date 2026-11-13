@@ -128,28 +128,37 @@ CLI_TIMEOUT_DEFAULT = 180  # 秒；cfg['timeoutSec'] 覆盖（CONVENTIONS §6.6�
 CLI_EXIT_GRACE = 2.0  # 秒：模型自己退出后，输出管道还没关就当是遗留子进程拿着它
 
 
-def _watch_cli(proc, limit, cancel, finished, timed_out, stopped):
+def _watch_cli(proc, limit, cancel, finished, timed_out, stopped, job=None):
     """命令行模型的看门狗：到 limit 秒（timed_out）或用户点停止（stopped）就整棵杀，不碰读取服务。
 
     模型进程自己先退出、但它起的子进程还活着时（第 3 批验收②④），父链断了 kill_tree 找不到它们：
-    活着时每秒记一次子孙，退出后按记下的 + 「父 pid 是它的孤儿」收尾（procs.kill_leftovers）。
+    启动时立即扫一次 + 活着时定时记子孙 + Windows JobTracker 兜底中间层闪退，退出后按记下的 + 孤儿收尾（procs.kill_leftovers）。
     退出后 CLI_EXIT_GRACE 秒读循环还没结束 = 遗留子进程拿着输出管道，同样收尾，不等到超时。"""
     import time
     from . import procs
     deadline = time.monotonic() + limit
     born = procs.created_of(proc.pid)
-    tree = {}
-    scanned = exited = None
+    tree = procs.descendants(proc.pid) if proc.poll() is None else {}
+    scanned = time.monotonic() if tree else None
+    exited = None
     swept = False
-    while not finished.wait(0.2):
+
+    def _merge_job():
+        if job is not None:
+            for jp in job.pids():
+                if jp != proc.pid:
+                    tree.setdefault(jp, None)
+
+    while not finished.wait(0.1):
         now = time.monotonic()
         alive = proc.poll() is None
-        if alive and (scanned is None or now - scanned >= 1):
+        if alive and (scanned is None or now - scanned >= 0.5):
             tree.update(procs.descendants(proc.pid))
             scanned = now
         hit = timed_out if now >= deadline else stopped if cancel is not None and cancel.is_set() else None
         if hit is not None:
             hit.set()
+            _merge_job()
             if alive:
                 procs.kill_tree(proc.pid)
             procs.kill_leftovers(proc.pid, born, tree)
@@ -162,6 +171,7 @@ def _watch_cli(proc, limit, cancel, finished, timed_out, stopped):
             exited = exited or now
             if now - exited >= CLI_EXIT_GRACE:
                 swept = True
+                _merge_job()
                 if procs.kill_leftovers(proc.pid, born, tree):
                     print('[text_stream] 命令行模型已退出，结束了它留下的子进程', file=sys.stderr)
 
@@ -198,10 +208,12 @@ def cli_call(instruction, text, cfg, on_delta=None):
         limit = float(cfg.get('timeoutSec') or CLI_TIMEOUT_DEFAULT)
     except (TypeError, ValueError):
         limit = float(CLI_TIMEOUT_DEFAULT)
+    from . import procs
+    job = procs.JobTracker.attach(proc)
     timed_out = threading.Event()
     stopped = threading.Event()
     finished = threading.Event()
-    watchdog = threading.Thread(target=_watch_cli, args=(proc, limit, CANCEL.get(), finished, timed_out, stopped),
+    watchdog = threading.Thread(target=_watch_cli, args=(proc, limit, CANCEL.get(), finished, timed_out, stopped, job),
                                 daemon=True)
     watchdog.start()
     chunks = []
@@ -218,6 +230,7 @@ def cli_call(instruction, text, cfg, on_delta=None):
         code = proc.wait()
     finally:
         finished.set()
+        job.close()
     err_file.seek(0)
     err = err_file.read()
     err_file.close()

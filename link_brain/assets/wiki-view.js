@@ -1607,6 +1607,8 @@ function bindDrop(row, { pid = null, fid = null, parId = null, into = false, aft
     const asChild = !into && !!pid && row.classList.contains('is-drop-in');
     clearDrop();
     if (!d) return;
+    if (parId && (d.pid === parId || isDescendant(parId, d.pid))) return;
+    if (!into && pid && (d.pid === pid || isDescendant(pid, d.pid))) return;
     ev.preventDefault(); ev.stopPropagation();
     movePage(d.pid, d.fid, fid || null, into ? null : pid, before, { fromParId: d.parId, toParId: asChild ? pid : (into ? null : parId), nest: asChild });
   });

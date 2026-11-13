@@ -249,13 +249,121 @@ def descendants(pid: int, exclude: Iterable[str] = READER_IMAGE_PREFIXES) -> dic
     return {p: by_pid[p].get("created") for p in select_kill_pids(table, pid, exclude) if p != int(pid) and p in by_pid}
 
 
+def _has_excluded_ancestor(pid: int, by_pid: dict[int, Proc], exclude: tuple[str, ...]) -> bool:
+    seen: set[int] = set()
+    cur = int(pid)
+    while cur and cur not in seen and cur in by_pid:
+        seen.add(cur)
+        proc = by_pid[cur]
+        if _matches(proc.get("name", ""), exclude):
+            return True
+        ppid = int(proc.get("ppid") or 0)
+        if not ppid or ppid == cur or ppid not in by_pid:
+            break
+        pc, cc = by_pid[ppid].get("created"), proc.get("created")
+        if pc is not None and cc is not None and cc < pc:
+            break
+        cur = ppid
+    return False
+
+
+class JobTracker:
+    """Windows 无自动杀标记的 Job Object 追踪器：只登记子孙 pid，不设 KILL_ON_JOB_CLOSE。
+
+    解决 .cmd / .venv 启动器中间层几毫秒内退出导致父链断掉、孙进程握住 stdout 管道卡满 180 秒的问题；
+    收尾仍走 kill_leftovers + select_kill_pids，严格跳过 link-brain-reader* 及其浏览器子树。
+    """
+
+    def __init__(self, handle: int | None = None):
+        self._handle = handle
+
+    @classmethod
+    def attach(cls, proc: subprocess.Popen) -> JobTracker:
+        if os.name != "nt":
+            return cls(None)
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            k32.CreateJobObjectW.argtypes = [wintypes.LPVOID, wintypes.LPCWSTR]
+            k32.CreateJobObjectW.restype = wintypes.HANDLE
+            k32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+            k32.AssignProcessToJobObject.restype = wintypes.BOOL
+            k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+            k32.OpenProcess.restype = wintypes.HANDLE
+            k32.CloseHandle.argtypes = [wintypes.HANDLE]
+            job = k32.CreateJobObjectW(None, None)
+            if not job:
+                return cls(None)
+            raw_h = getattr(proc, "_handle", None)
+            assigned = bool(raw_h and k32.AssignProcessToJobObject(job, wintypes.HANDLE(int(raw_h))))
+            # 兜底把 Popen 返回瞬间已派生出的直接/间接子进程也塞进同一个追踪 Job
+            for child_pid in descendants(proc.pid):
+                hp = k32.OpenProcess(0x0101, False, int(child_pid))  # PROCESS_SET_QUOTA | PROCESS_TERMINATE
+                if hp:
+                    try:
+                        if k32.AssignProcessToJobObject(job, hp):
+                            assigned = True
+                    finally:
+                        k32.CloseHandle(hp)
+            if not assigned:
+                k32.CloseHandle(job)
+                return cls(None)
+            return cls(int(job))
+        except Exception:  # noqa: BLE001
+            return cls(None)
+
+    def pids(self) -> list[int]:
+        if not self._handle or os.name != "nt":
+            return []
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            k32.QueryInformationJobObject.argtypes = [
+                wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD),
+            ]
+            k32.QueryInformationJobObject.restype = wintypes.BOOL
+            ptr_sz = ctypes.sizeof(ctypes.c_size_t)
+            for cap in (64, 256, 1024):
+                size = 8 + cap * ptr_sz
+                buf = (ctypes.c_ubyte * size)()
+                ret = wintypes.DWORD()
+                if k32.QueryInformationJobObject(wintypes.HANDLE(self._handle), 3, buf, size, ctypes.byref(ret)):
+                    count = ctypes.c_uint32.from_buffer(buf, 4).value
+                    return [int(ctypes.c_size_t.from_buffer(buf, 8 + i * ptr_sz).value)
+                            for i in range(min(count, cap))]
+                if ctypes.get_last_error() != 234:  # ERROR_MORE_DATA
+                    return []
+        except Exception:  # noqa: BLE001
+            return []
+        return []
+
+    def close(self) -> None:
+        if not self._handle or os.name != "nt":
+            return
+        h, self._handle = self._handle, None
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            k32.CloseHandle.argtypes = [wintypes.HANDLE]
+            k32.CloseHandle(wintypes.HANDLE(h))
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def kill_leftovers(pid: int, born: float | None, known: dict[int, float | None],
                    exclude: Iterable[str] = READER_IMAGE_PREFIXES) -> list[int]:
     """pid 已经退出后收尾：它起的子进程成了孤儿（父 pid 不在了，kill_tree 沿父链找不到），但还活着、
     甚至还拿着输出管道（第 3 批验收②④：假模型的子进程把读循环拖到 300 秒）。
 
-    要结束的：known 里记过、pid 和创建时间都对得上的（防 pid 复用）；再加上父 pid 等于 pid、
-    又在 pid 之后创建的孤儿（born 未知时不认这一条）；连同它们各自的子树。读取服务规则同 kill_tree。"""
+    要结束的：known 里记过、pid 和创建时间都对得上的（防 pid 复用）；再加上父 pid 等于 pid（或已知已退出的中间层子进程）、
+    又在对应父进程之后创建的孤儿（born 未知时不认这一条）；连同它们各自的子树。读取服务规则同 kill_tree。"""
+    exclude_t = tuple(exclude or ())
     try:
         table = process_table()
     except Exception as exc:  # noqa: BLE001
@@ -263,19 +371,28 @@ def kill_leftovers(pid: int, born: float | None, known: dict[int, float | None],
         return []
     by_pid = {int(p["pid"]): p for p in table}
     roots: list[int] = []
+    dead_parents: dict[int, float] = {}
+    if born is not None:
+        dead_parents[int(pid)] = born
     for kpid, created in known.items():
-        p = by_pid.get(int(kpid))
+        ik = int(kpid)
+        p = by_pid.get(ik)
         now = p.get("created") if p else None
         if p is not None and (created is None or now is None or abs(now - created) < 1):
-            roots.append(int(kpid))
-    if born is not None:
+            if not _has_excluded_ancestor(ik, by_pid, exclude_t):
+                roots.append(ik)
+        elif p is None and created is not None:
+            dead_parents[ik] = created
+    if dead_parents:
         for p in table:
-            cpid, created = int(p["pid"]), p.get("created")
-            if int(p.get("ppid") or 0) == int(pid) and cpid != int(pid) and created is not None and created >= born:
-                roots.append(cpid)
+            cpid, ppid, created = int(p["pid"]), int(p.get("ppid") or 0), p.get("created")
+            p_born = dead_parents.get(ppid)
+            if p_born is not None and cpid != ppid and created is not None and created >= p_born:
+                if not _has_excluded_ancestor(cpid, by_pid, exclude_t):
+                    roots.append(cpid)
     targets: list[int] = []
     for root in dict.fromkeys(roots):
-        for t in select_kill_pids(table, root, exclude):
+        for t in select_kill_pids(table, root, exclude_t):
             if t not in targets:
                 targets.append(t)
     return [t for t in targets if _terminate(t)]

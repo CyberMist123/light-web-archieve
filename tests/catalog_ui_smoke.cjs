@@ -36,9 +36,9 @@ const step=s=>{if(process.env.LWA_SMOKE_DEBUG)console.log('· '+s);};
   await page.locator('.lbc-import').click();
   assert.ok((await S.calls()).some(c=>c[0]==='openPlusMenu'));
   // 搜不到同义词时「去问收藏」：设 pendingArchiveQuestion、跳问收藏页（按 frontmatter 找文件）
-  await input.fill('菜谱');await page.waitForTimeout(200);
+  await input.fill('家常炖汤');await page.waitForTimeout(200);
   await page.locator('.lbc-ask-tip').click();await S.settle();
-  assert.equal(await page.evaluate(()=>window.plugin.pendingArchiveQuestion),'菜谱');
+  assert.equal(await page.evaluate(()=>window.plugin.pendingArchiveQuestion),'家常炖汤');
   assert.equal(await page.evaluate(()=>window.opened.at(-1)[0]),'问收藏.md');
   await S.screenshot('catalog-live-search');
   step('ask ok');

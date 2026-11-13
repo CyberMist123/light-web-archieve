@@ -4,7 +4,7 @@
 //   ② controls 被悬停逻辑关着时点画面完全没反应。
 const {chromium}=require('playwright'),fs=require('fs'),assert=require('assert/strict');
 (async()=>{
- const browser=await chromium.launch({headless:true,channel:'msedge'});const page=await browser.newPage({viewport:{width:1100,height:900}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ const browser=await chromium.launch({headless:true,channel:'msedge'}).catch(()=>chromium.launch({headless:true}));const page=await browser.newPage({viewport:{width:1100,height:900}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
  const css=fs.readFileSync('link_brain/assets/link-brain.css','utf8');const source=fs.readFileSync('obsidian-plugins/link-brain-actions/media-nav.js','utf8');
  const mp4='data:video/mp4;base64,'+fs.readFileSync('tests/fixtures/tiny-1s.mp4').toString('base64');
  const covers=['<svg xmlns="http://www.w3.org/2000/svg" width="60" height="80"><rect width="60" height="80" fill="#ccc"/></svg>'].map(s=>'data:image/svg+xml;base64,'+Buffer.from(s).toString('base64'));
