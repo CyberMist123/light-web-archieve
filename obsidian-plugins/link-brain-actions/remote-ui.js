@@ -360,7 +360,7 @@ module.exports = function remoteUI(obsidian, plugin) {
       const linkBtn = (row, text, onClick, title = '') => row.addButton(b => { b.setButtonText(text).onClick(onClick); b.buttonEl?.addClass?.('lb-link'); if (title) b.buttonEl?.setAttribute?.('aria-label', title); });
       const fail = (where, what, err, retry) => (typeof plugin.failBox === 'function' ? plugin.failBox(where, what, err, retry)
         : where.createEl('p', { cls: 'lb-setup-error', text: (what ? what + '：' : '') + '这一块暂时读不到，点重试' }));
-      const statusText = () => !status ? '读取中…' : status.unreadable ? '' : status.state === 'running' ? '● 开着：' + (status.message || '在运行')
+      const statusText = () => !status ? (!s().enabled ? '○ 没开' : '读取中…') : status.unreadable ? '' : status.state === 'running' ? '● 开着：' + (status.message || '在运行')
         : status.state === 'error' ? '✗ 出了问题：' + (status.message || '') : '○ 没开';
 
       // 远程访问开关：存失败 / 起不来 → 提示一句，重画时开关按磁盘上的真实状态回到原位

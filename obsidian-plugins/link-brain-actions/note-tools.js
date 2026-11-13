@@ -420,6 +420,8 @@ module.exports = (obsidian, plugin, deps = {}) => {
   // 点了开那一篇。只列已入库的（目录数据 catalog-data.json 里有的），不到两篇不出；数据 30 秒内复用，不每段都读盘。
   let partsCache = null;
   async function catalogItems() {
+    const live = plugin.catalogCache && plugin.catalogCache.data && Array.isArray(plugin.catalogCache.data.items) ? plugin.catalogCache.data.items : null;
+    if (live) return live;
     if (partsCache && Date.now() - partsCache.at < 30000) return partsCache.items;
     const rel = plugin.lbPath ? plugin.lbPath('_archive/catalog-data.json') : '_archive/catalog-data.json';
     const items = (JSON.parse(await app().vault.adapter.read(rel)) || {}).items || [];

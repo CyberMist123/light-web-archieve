@@ -1248,7 +1248,7 @@ def annotate_block(item_id: str, note_rel: str, mode: str | None = None) -> str:
     return (
         "```dataviewjs\n"
         f"const itemId = {item_id};\n"
-        # 仓可能挂在别的库的子目录里（LER Vault/知识库【小红书】/）：往上找第一个带 _archive 的目录当仓根
+        # 仓可能挂在别的库的子目录里：往上找第一个带 _archive 的目录当仓根
         "let lbRoot = dv.current()?.file?.folder || \"\";\n"
         "while (lbRoot && !app.vault.getAbstractFileByPath(lbRoot + \"/_archive\")) lbRoot = lbRoot.includes(\"/\") ? lbRoot.slice(0, lbRoot.lastIndexOf(\"/\")) : \"\";\n"
         "const lbPath = p => lbRoot ? lbRoot + \"/\" + p : p;\n"

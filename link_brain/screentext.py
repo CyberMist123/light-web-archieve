@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -26,12 +27,14 @@ def extract(video: Path) -> dict[str, Any]:
 
     from . import visual
     from .agentmd import junk_line, norm
+    from .sources.bilibili import ytdlp
     if not visual.available():
         from . import extras
         return {"status": "skipped", "error": "未安装本地 OCR：" + extras.missing_text("ocr")}
+    ff = "ffmpeg" if shutil.which("ffmpeg") else (ytdlp.ffmpeg_exe() or "ffmpeg")
     with tempfile.TemporaryDirectory(prefix="lb-frames-") as tmp:
         try:
-            subprocess.run(["ffmpeg", "-v", "error", "-i", str(video), "-vf", f"fps=1/{FRAME_EVERY_SECONDS},scale=720:-2",
+            subprocess.run([ff, "-v", "error", "-i", str(video), "-vf", f"fps=1/{FRAME_EVERY_SECONDS},scale=720:-2",
                             "-frames:v", str(MAX_FRAMES), str(Path(tmp) / "f%04d.jpg")],
                            check=True, capture_output=True, timeout=300)
         except (subprocess.SubprocessError, OSError) as exc:

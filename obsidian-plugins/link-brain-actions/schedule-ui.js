@@ -95,7 +95,7 @@ module.exports = function scheduleUI(obsidian, plugin) {
       edits++;
       box.classList.add('is-dirty');
       clearTimeout(timer); timer = null;
-      if (now) saveNow(); else timer = setTimeout(() => { timer = null; saveNow(); }, delay);
+      if (now) saveNow(); else { timer = setTimeout(() => { timer = null; saveNow(); }, delay); timer?.unref?.(); }
     };
     function paint() {
       list.empty();

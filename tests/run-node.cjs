@@ -41,6 +41,19 @@ if (filters.length) plan = plan.filter(t => filters.some(x => t.file.includes(x)
 
 const pw = hasPlaywright();
 const results = [];
+// 1113：Windows 机器若没把真 Python 加进系统 PATH（只有 WindowsApps 别名桩），隔离 LINK_BRAIN_HOME 后单测里假仓库找不到 python；
+//       为单测补一个空桩目录放在 PATH 末尾（单测全程 mock spawn，不真执行；用例自己改 PATH 时照旧按用例的来）。
+const pyExeName = process.platform === 'win32' ? 'python.exe' : 'python';
+const hasRealPyOnPath = String(process.env.PATH || '').split(path.delimiter).filter(Boolean).some(d => {
+  const full = path.join(d, pyExeName);
+  return !/[/\\]Microsoft[/\\]WindowsApps(?:[/\\]|$)/i.test(full) && fs.existsSync(full);
+});
+const fallbackPyDir = hasRealPyOnPath ? null : (() => {
+  const d = fs.mkdtempSync(path.join(require('os').tmpdir(), 'lb-node-pybin-'));
+  fs.writeFileSync(path.join(d, pyExeName), '');
+  return d;
+})();
+const basePath = fallbackPyDir ? [process.env.PATH || '', fallbackPyDir].filter(Boolean).join(path.delimiter) : process.env.PATH;
 for (const t of plan) {
   const full = path.join(TESTS, t.file);
   if (t.kind === 'ui') {
@@ -53,7 +66,7 @@ for (const t of plan) {
   const started = Date.now();
   // 1102：每个用例进程都拿一个隔离的 LINK_BRAIN_HOME——作者本机 ~/.link-brain 里真有托管后端，不隔离会被 pickPython 找到、用例以为 PATH 上的 python 变成了它
   const isolatedHome = fs.mkdtempSync(path.join(require('os').tmpdir(), 'lb-node-home-'));
-  const r = spawnSync(process.execPath, [full], { cwd: ROOT, encoding: 'utf8', timeout: TIMEOUT_MS, env: { ...process.env, LINK_BRAIN_HOME: isolatedHome } });
+  const r = spawnSync(process.execPath, [full], { cwd: ROOT, encoding: 'utf8', timeout: TIMEOUT_MS, env: { ...process.env, PATH: basePath, LINK_BRAIN_HOME: isolatedHome } });
   const ms = Date.now() - started;
   const out = (r.stdout || '').trim(), err = (r.stderr || '').trim();
   let status = r.status === 0 ? 'PASS' : r.status === SKIP_CODE ? 'SKIP' : 'FAIL';

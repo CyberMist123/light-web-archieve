@@ -1301,6 +1301,7 @@ function renderBlock(b, lines, self) {
 // ═════════════ 目录（浮动：工具行 · Ctrl+F · MAP · 编号文件夹 → 页面 → 当前页小标题 · 标签） ═════════════
 function renderToc() {
   const tocEl = R.toc;
+  if (tocEl) { tocEl._lbShift = 0; tocEl.style.transform = ''; }
   const keepFind = R.findIn && D.activeElement === R.findIn;
   tocEl.textContent = '';
   tocEl.append(h('h2', { cls: 'lb-visually-hidden', text: 'Wiki 目录' }));
@@ -1486,13 +1487,19 @@ function renderRail() {
 // 量一下目录顶边是不是已经滚出阅读区，是的话用 translateY 把它拉回来（不超过正文那一栏的底）
 function pinToc() {
   const t = R.toc; if (!t) return;
-  t.style.transform = '';
-  if (wrap.classList.contains('is-narrow') || PREFS.tocOff) return;
+  const setShift = px => {
+    const next = px > 0 ? Math.round(px) : 0;
+    if ((t._lbShift || 0) === next) return;
+    t._lbShift = next;
+    t.style.transform = next ? `translateY(${next}px)` : '';
+  };
+  if (wrap.classList.contains('is-narrow') || PREFS.tocOff) { setShift(0); return; }
   const sc = LB.scroller(); if (!sc) return;
+  const curShift = t._lbShift || 0;
   const top = sc.getBoundingClientRect().top + 12, tr = t.getBoundingClientRect(), mr = main.getBoundingClientRect();
-  if (tr.top >= top - 1) return;
-  const shift = Math.min(top - tr.top, Math.max(0, mr.bottom - tr.bottom));
-  if (shift > 0) t.style.transform = `translateY(${Math.round(shift)}px)`;
+  const rawTop = tr.top - curShift, rawBottom = tr.bottom - curShift;
+  if (rawTop >= top - 1) { setShift(0); return; }
+  setShift(Math.min(top - rawTop, Math.max(0, mr.bottom - rawBottom)));
 }
 // 目录的高度跟着 Obsidian 的阅读区，不跟着整个窗口（100vh 会把目录底部压到屏幕外）
 function fitToc() { const sc = LB.scroller(); if (sc && sc.clientHeight > 200) R.toc.style.maxHeight = (sc.clientHeight - 40) + 'px'; }
@@ -2101,7 +2108,14 @@ function imgControls(w, p) {
     let now = w0;
     try { if (typeof grip.setPointerCapture === 'function') grip.setPointerCapture(e.pointerId); } catch (err) { console.debug(err); }
     const move = ev => { now = Math.round(Math.max(60, Math.min(max, w0 + (ev.clientX - x0) * (w.classList.contains('is-right') ? -1 : 1)))); w.style.width = now + 'px'; };
-    const up = () => { grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up); grip.removeEventListener('pointercancel', up); if (Math.abs(now - w0) >= 4) set({ width: now }); };
+    const up = () => {
+      grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up); grip.removeEventListener('pointercancel', up);
+      if (Math.abs(now - w0) >= 2) {
+        const blk = w.closest && w.closest('.lbw-blk');
+        if (blk) blk._resizingUntil = Date.now() + 250;
+      }
+      if (Math.abs(now - w0) >= 4) set({ width: now });
+    };
     grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up); grip.addEventListener('pointercancel', up);
   });
   w.append(bar, grip);
@@ -2139,6 +2153,7 @@ let ED = null;   // {i, s, e, ta, p, el, bar, kind, lv, pre, ind, ord, done, cit
 const lineOffset = (lines, n) => { let o = 0; for (let k = 0; k < n; k++) o += lines[k].length + 1; return o; };
 function clickBlock(e, blk, p, i) {
   if (e && e.defaultPrevented) return;
+  if (blk && blk._resizingUntil > Date.now()) return;
   const bk = parseBlocks(p.body).blocks[i];
   if (bk && aiLocked(p, bk)) { LB.say('这一截在让 AI 改：先在 AI 面板里用上或者「不要」，再改'); return; }
   const sel = WIN && typeof WIN.getSelection === 'function' ? WIN.getSelection() : null;
@@ -2279,6 +2294,7 @@ function openEditor(i, caret = null, isNew = false, ins = null) {
   delete E.text; delete E.at;
   if (isNew) ta.value = String(shape.text || '').replace(/\]\(lwa:([\w-]+)\)/g, (m, id) => `](${citeToken(E, id)})`);
   else ta.value = toDisplay(E, src);
+  E.initVal = ta.value; E.initKind = E.kind; E.initPre = E.pre; E.dirty = false;
   ta.placeholder = isNew && !p.body.trim() ? (p.role === 'topic' ? '一句话说说这个文件夹放什么' : '写下第一句：为什么关注这件事？') : '';
   const lv = (t, v) => btn({ text: t, data: { lv: v } });
   const fm = (cls, label, k, name) => btn({ cls, data: { fmt: k } }, label, name ? sr(name) : null);
@@ -2304,7 +2320,7 @@ function openEditor(i, caret = null, isNew = false, ins = null) {
     if (after) after.after(E.el); else R.doc.prepend(E.el);
   }
   ED = E;
-  ta.addEventListener('input', () => { mdShortcut(E); autoGrow(ta); suggest(ta); });
+  ta.addEventListener('input', () => { E.dirty = true; mdShortcut(E); autoGrow(ta); suggest(ta); });
   ta.addEventListener('keydown', edKey);
   // 11-10：剪贴板里的图片 / 文件直接贴，拖文件进来也行——存进 PersonalWiki/附件/，正文里插图片或附件引用
   ta.addEventListener('paste', ev => { const fs = filesOf(ev.clipboardData); if (!fs.length) return; ev.preventDefault(); uploadFiles(ta, fs); });
@@ -2458,7 +2474,12 @@ function edKey(ev) {
   const ta = E.ta, k = String(ev.key || '');
   const at0 = selStart(ta) === 0 && selEnd(ta) === 0, atEnd = selStart(ta) === ta.value.length;
   if (ev.ctrlKey && ev.altKey && /^[0-4]$/.test(k)) { ev.preventDefault(); setLevel(ta, k); return; }
-  if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && k.toLowerCase() === 'z') { ev.stopPropagation(); return; }   // 框里的撤销归框
+  if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && k.toLowerCase() === 'z') {
+    if (!ev.shiftKey && !E.dirty && ta.value === E.initVal && E.kind === E.initKind && E.pre === E.initPre && (UNDO.get(E.p.id) || []).length > 0) {
+      ev.preventDefault(); ev.stopPropagation(); closeEditor(); undoPage(E.p); return;
+    }
+    ev.stopPropagation(); return;
+  }   // 框里的撤销归框；框还没动过且页面有上一步时撤整页
   if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.shiftKey && /^[biu]$/i.test(k) && E.kind !== 'raw') { ev.preventDefault(); ev.stopPropagation(); fmtSel(ta, k.toLowerCase()); return; }
   if (k === 'Escape') { ev.preventDefault(); ev.stopPropagation(); commitEditor(true); return; }
   const ctrlEnter = k === 'Enter' && (ev.ctrlKey || ev.metaKey);

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+import types
 from importlib import metadata
 
 import pytest
@@ -112,6 +113,9 @@ def test_core_install_specs_follow_pyproject(monkeypatch):
 
 def test_doctor_separates_core_missing_from_optional_extras(monkeypatch):
     monkeypatch.setitem(sys.modules, "yt_dlp", None)
+    ff_mod = types.ModuleType("imageio_ffmpeg")
+    ff_mod.__spec__ = object()
+    monkeypatch.setitem(sys.modules, "imageio_ffmpeg", ff_mod)
     monkeypatch.setitem(sys.modules, "pypdfium2", None)
     info = doctor.python_checks()
     by = {d["name"]: d for d in info["deps"]}

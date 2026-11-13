@@ -8,7 +8,7 @@ const ROLE = starredPage ? 'starred' : 'catalog';
 const LB = lbPageLib(dv, app, ROLE);
 if (await LB.reuseDom()) return;
 const root = dv.container;
-// 这个仓可能被挂进别的库的子目录（如 LER Vault/知识库【小红书】/）；数据里的路径都相对 lwa 仓根，统一过 lbPath 补挂载前缀。
+// 这个仓可能被挂进别的库的子目录；数据里的路径都相对 lwa 仓根，统一过 lbPath 补挂载前缀。
 const lbPath = LB.path;
 const provider = LB.provider;
 const mobile = LB.mobile || (!provider() && typeof navigator !== 'undefined' && !!navigator && navigator.maxTouchPoints > 0 && typeof matchMedia === 'function' && matchMedia('(hover: none)').matches);
@@ -967,7 +967,22 @@ function foldBiliParts(list) {
     if (g.length < 2) continue;
     g.sort((a, b) => a[0] - b[0]);
     const base = g[0][1], dur = g.reduce((n, [, x]) => n + (Number(x.duration) || 0), 0);
-    head.set(base, { ...base, title: String(base.title || '').replace(/\s*·\s*P\d+.*$/, '') || base.title, parts: g.length, duration: dur || base.duration });
+    const mergedTags = [...new Set(g.flatMap(([, x]) => Array.isArray(x.tags) ? x.tags : []))];
+    const extraTitles = g.slice(1).map(([, x]) => String(x.title || '')).filter(Boolean).join(' ');
+    const extraSummaries = g.slice(1).map(([, x]) => String(x.summary || '')).filter(Boolean).join(' ');
+    const sf = base.search_fields && typeof base.search_fields === 'object'
+      ? { ...base.search_fields, body: [base.search_fields.body, extraTitles, extraSummaries].filter(Boolean).join('\n') }
+      : (extraTitles || extraSummaries ? { body: [extraTitles, extraSummaries].filter(Boolean).join('\n') } : base.search_fields);
+    head.set(base, {
+      ...base,
+      title: String(base.title || '').replace(/\s*·\s*P\d+.*$/, '') || base.title,
+      parts: g.length,
+      _partIds: g.map(([, x]) => x.id),
+      duration: dur || base.duration,
+      starred: g.some(([, x]) => !!x.starred),
+      tags: mergedTags.length ? mergedTags : base.tags,
+      search_fields: sf,
+    });
     for (const [, x] of g.slice(1)) drop.add(x);
   }
   return drop.size ? list.filter(it => !drop.has(it)).map(it => head.get(it) || it) : list;
@@ -1550,10 +1565,11 @@ function tagCounts() {
 }
 function pickType(k) { mediaFilter = mediaFilter === k ? '' : k; leaveSideViews(); renderCatBar(); render(); scrollToResults(); }
 function pickTag(t) { activeTag = t; leaveSideViews(); renderCatBar(); render(); scrollToResults(); }
-function pickPlat(p) { activePlat = p; if (!/^(xhs|xiaohongshu)$/.test(p) && (mediaFilter === 'image' || mediaFilter === 'video')) mediaFilter = ''; if (p && !/^(xhs|xiaohongshu)$/.test(p) && mediaFilter === 'attachment') mediaFilter = ''; leaveSideViews(); renderCatBar(); render(); scrollToResults(); }
+function pickPlat(p) { activePlat = p; if (!/^(xhs|xiaohongshu)$/.test(p) && (mediaFilter === 'image' || mediaFilter === 'video')) mediaFilter = ''; if (p && !/^(xhs|xiaohongshu)$/.test(p) && mediaFilter === 'attachment') mediaFilter = ''; if (activeAlbum && !items.some(it => (!p || platOf(it) === p) && Array.isArray(it.albums) && it.albums.includes(activeAlbum))) activeAlbum = ''; leaveSideViews(); renderCatBar(); render(); scrollToResults(); }
 // 最近导入全部 / 索引编辑 不是「结果」视图：在那里改了筛选就回到瀑布流看结果（筛选本身不动）
 function leaveSideViews() { indexView = false; if (viewMode === 'recent') viewMode = 'grid'; }
 function pickScope(key) {
+  if (key === '') { activeCat = ''; activeTag = ''; activeAlbum = ''; }
   setScope(scopeOf() === key ? '' : key);
   topicAdding = false; topicArmed = '';
   leaveSideViews();
@@ -5920,7 +5936,8 @@ function takePendingArrange() {
 takePendingArrange();
 if (app.workspace?.on && dv.component?.registerEvent) lbEvent(app.workspace, app.workspace.on('link-brain:catalog-arrange', () => takePendingArrange()));
 // 登记这一版 DOM：Dataview 下次重跑时版本没变就原样挂回；变了走 refresh（只换数据、卡片复用；失败不推进版本）
-LB.keep(wrap, { park: true, onAdopt: () => { LB.restoreFocus(search, 'search'); if (scrollTop > 0) LB.restoreScroll(scrollTop); }, version: await LB.data.version(), update: () => { syncPerf(); return refresh({ strict: true }); }, onReuse: () => {
+LB.keep(wrap, { park: true, onAdopt: () => { leaving = false; LB.restoreFocus(search, 'search'); if (scrollTop > 0) LB.restoreScroll(scrollTop); }, version: await LB.data.version(), update: () => { syncPerf(); return refresh({ strict: true }); }, onReuse: () => {
+  leaving = false;
   syncPerf();
   if (refreshTags() && committed) dataRev++;
   takePendingQuery();

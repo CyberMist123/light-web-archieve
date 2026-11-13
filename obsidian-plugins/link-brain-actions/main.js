@@ -200,7 +200,9 @@ var require_page_host = __commonJS({
           live.delete(entry);
         });
         const schedule = (file) => {
-          if (!alive || !file || !/\.md$/i.test(String(file.path || ""))) return;
+          const fp = String(file && file.path || "");
+          if (!alive || !file || !/\.md$/i.test(fp)) return;
+          if (/(?:^|\/)PersonalWiki\//i.test(fp) && block.script !== "wiki-view.js") return;
           if (timer) clearTimeout(timer);
           timer = setTimeout(() => {
             timer = null;
@@ -786,7 +788,7 @@ var require_remote_ui = __commonJS({
             if (title) b.buttonEl?.setAttribute?.("aria-label", title);
           });
           const fail = (where, what, err, retry) => typeof plugin.failBox === "function" ? plugin.failBox(where, what, err, retry) : where.createEl("p", { cls: "lb-setup-error", text: (what ? what + "：" : "") + "这一块暂时读不到，点重试" });
-          const statusText = () => !status ? "读取中…" : status.unreadable ? "" : status.state === "running" ? "● 开着：" + (status.message || "在运行") : status.state === "error" ? "✗ 出了问题：" + (status.message || "") : "○ 没开";
+          const statusText = () => !status ? !s().enabled ? "○ 没开" : "读取中…" : status.unreadable ? "" : status.state === "running" ? "● 开着：" + (status.message || "在运行") : status.state === "error" ? "✗ 出了问题：" + (status.message || "") : "○ 没开";
           const onToggle = async (t, v, say) => {
             t.setDisabled?.(true);
             say(v ? "正在打开（注册后台服务，十几秒）…" : "正在关…");
@@ -3296,7 +3298,7 @@ var require_no_tooltip = __commonJS({
 // obsidian-plugins/link-brain-actions/note.css
 var require_note = __commonJS({
   "obsidian-plugins/link-brain-actions/note.css"(exports2, module2) {
-    module2.exports = '/* Link Brain · Xiaohongshu human view\n   只作用于 cssclasses: [link-brain, xhs-note]。\n   render.py 会把这份受管 CSS 同步到 vault/.obsidian/snippets/link-brain.css。\n   Reading View + Live Preview 共用同一套视觉。\n*/\n\n/* lb-tokens:begin — LWA 样式集（1027）。唯一源：link_brain/assets/lb-tokens.css；改这里，再跑 python tools/sync_tokens.py\n   拷进 lb-page-lib.js 的 LB_SHARED_CSS（页面，手机上也有）、插件 styles.css（设置页）、link-brain.css / note.css（笔记页）。\n   tests/test_tokens_1027.py 锁住四份逐字相同。规则：新界面只用这里的名字（CONVENTIONS「样式集」），不再手写字体栈 / 字号 / 灰。\n   黑白为主：颜色全映射到 Obsidian 主题变量，深浅色都跟着走；橙 / 红只给状态。\n   用户能改的五个（目录「Aa 样式」，存插件设置 catalogLayout.theme）：标题字体 / 正文字体 / 数字字体 / 字号倍数 / 卡片间距，\n   由 LB.applyTheme / plugin.applyTheme 写成页面根上的行内变量，只在 body 上给默认值。 */\nbody{--lb-warn:var(--text-warning,var(--color-orange));--lb-warn-bg:var(--background-secondary);--lb-warn-border:var(--background-modifier-border);--lb-danger:var(--text-error);--lb-danger-bg:var(--background-secondary);--lb-ok:var(--text-success,var(--color-green));--lb-star:var(--color-yellow,#d9a21b);}\n@supports (color: color-mix(in srgb, red, blue)){body{--lb-warn-bg:color-mix(in srgb,var(--lb-warn) 14%,var(--background-primary));--lb-warn-border:color-mix(in srgb,var(--lb-warn) 35%,var(--background-modifier-border));--lb-danger-bg:color-mix(in srgb,var(--text-error) 12%,var(--background-primary));}}\nbody{--lb-font-title-base:"LB Cinzel","Cinzel","Trajan Pro","Times New Roman",serif;--lb-font-serif:"Noto Serif SC","Source Han Serif SC","Source Han Serif CN","Songti SC","STSong","SimSun",serif;--lb-font-num-base:"LB Cormorant","Cormorant Garamond",Georgia,"Noto Serif SC","Songti SC","SimSun",serif;--lb-font-body-base:"Noto Sans SC","Segoe UI","Microsoft YaHei UI",sans-serif;--lb-font-title:var(--lb-font-title-base);--lb-font-num:var(--lb-font-num-base);--lb-font-body:var(--lb-font-body-base);--lb-scale:1;--lb-gap:24px;--lb-space-1:4px;--lb-space-2:8px;--lb-space-3:12px;--lb-space-4:16px;--lb-space-5:24px;--lb-space-6:32px;--lb-radius:8px;--lb-radius-pill:999px;--lb-ctl-h:34px;--lb-num-feat:lining-nums tabular-nums;}\nbody,.lb-page-host,.lb-scope{--lb-ink:var(--text-normal);--lb-muted:var(--text-muted);--lb-faint:var(--text-faint);--lb-line:var(--background-modifier-border);--lb-surface:var(--background-primary);--lb-soft:var(--background-secondary);--lb-accent:var(--text-normal);--lb-fs-display:calc(clamp(30px,6.5cqi,96px) * var(--lb-scale,1));--lb-fs-h1:calc(18px * var(--lb-scale,1));--lb-fs-h2:calc(16px * var(--lb-scale,1));--lb-fs-body:calc(13.5px * var(--lb-scale,1));--lb-fs-small:calc(12px * var(--lb-scale,1));--lb-fs-micro:calc(11px * var(--lb-scale,1));--lb-fs-num-lg:calc(34px * var(--lb-scale,1));--lb-fs-num:calc(15px * var(--lb-scale,1));}\n.lb-btn{display:inline-flex;align-items:center;justify-content:center;gap:var(--lb-space-2);height:var(--lb-ctl-h);padding:0 var(--lb-space-4);border:1px solid var(--lb-line);border-radius:var(--lb-radius);background:var(--lb-surface);color:var(--lb-ink);box-shadow:none;font:500 var(--lb-fs-body)/1 var(--lb-font-body);white-space:nowrap;cursor:pointer;transition:background-color .15s,color .15s,border-color .15s;}\n.lb-btn:hover{border-color:var(--lb-ink);}\n.lb-btn:disabled,.lb-btn[aria-disabled="true"]{opacity:.45;cursor:default;}\n.lb-btn.is-primary{background:var(--lb-accent);border-color:var(--lb-accent);color:var(--lb-surface);}\n.lb-btn-pill{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:var(--lb-ctl-h);padding:0 14px;border:1px solid var(--lb-ink);border-radius:var(--lb-radius-pill);background:var(--lb-surface);color:var(--lb-ink);box-shadow:none;font:500 var(--lb-fs-body)/1 var(--lb-font-body);white-space:nowrap;cursor:pointer;transition:background-color .2s,color .2s;}\n.lb-btn-pill:hover,.lb-btn-pill.is-on{background:var(--lb-ink);color:var(--lb-surface);}\n.lb-input{height:var(--lb-ctl-h);box-sizing:border-box;padding:0 var(--lb-space-3);border:1px solid var(--lb-line);border-radius:var(--lb-radius);background:var(--lb-surface);color:var(--lb-ink);box-shadow:none;font:var(--lb-fs-body)/1.4 var(--lb-font-body);}\n.lb-input:focus{outline:none;border-color:var(--lb-ink);box-shadow:none;}\n.lb-input::placeholder{color:var(--lb-faint);}\n.lb-label{font:500 var(--lb-fs-small)/1.4 var(--lb-font-body);color:var(--lb-muted);}\n.lb-num:not(input){font-family:var(--lb-font-num);font-style:italic;font-variant-numeric:var(--lb-num-feat);}\n.lb-kicker{font:700 var(--lb-fs-micro)/1 var(--lb-font-title);letter-spacing:.26em;text-transform:uppercase;color:var(--lb-muted);}\n/* lb-tokens:end */\n\n.xhs-note {\n  --lbn-gap: clamp(16px, 2vw, 28px);\n  --lbn-radius: 16px;\n  --lb-body-size: clamp(15px, 1.15vw, 17px);\n  --lb-comment-size: clamp(14px, 1vw, 15.5px);\n  --lbn-line: color-mix(in srgb, var(--text-normal) 12%, transparent);\n  --lb-reply-line: color-mix(in srgb, var(--text-muted) 24%, transparent);\n  --lbn-surface: color-mix(in srgb, var(--background-secondary) 88%, transparent);\n  --file-line-width: 1380px;\n}\n\n/* 容器必须建在父节点上；sizer 自己当容器时会出现断点半生效。 */\n.markdown-preview-view.xhs-note,\n.markdown-source-view.xhs-note {\n  container-type: inline-size;\n  container-name: link-brain-note;\n}\n\n.markdown-preview-view.xhs-note .markdown-preview-sizer,\n.markdown-source-view.xhs-note .cm-contentContainer {\n  width: min(100%, 1380px);\n  max-width: min(100%, 1380px) !important;\n  box-sizing: border-box;\n}\n\n.markdown-preview-view.xhs-note .markdown-preview-sizer {\n  padding-left: clamp(10px, 2vw, 28px);\n  padding-right: clamp(10px, 2vw, 28px);\n}\n\n.xhs-note .metadata-container {\n  display: none !important;\n}\n\n.markdown-source-view.xhs-note .cm-line:has(.cm-comment) {\n  display: none !important;\n}\n\n.xhs-note .inline-title {\n  font-size: clamp(1.42rem, 2.4vw, 2.1rem);\n  line-height: 1.22;\n  margin-bottom: 0.55em;\n  letter-spacing: -0.015em;\n}\n\n.xhs-note .callout[data-callout="link-brain-comment"],\n.xhs-note .callout[data-callout="quote"] {\n  margin: 0 0 clamp(14px, 2vw, 22px);\n  padding: 10px 13px;\n  border: 0;\n  border-left: 3px solid var(--interactive-accent);\n  border-radius: 10px;\n  background: var(--lbn-surface);\n  box-shadow: none;\n}\n\n.xhs-note .callout[data-callout="link-brain-comment"] .callout-title,\n.xhs-note .callout[data-callout="quote"] .callout-title {\n  display: none;\n}\n\n.xhs-note .callout[data-callout="link-brain-comment"] .callout-content,\n.xhs-note .callout[data-callout="quote"] .callout-content {\n  padding: 0;\n  font-size: clamp(13.5px, 1.1vw, 15px);\n  line-height: 1.55;\n}\n\n.xhs-note .callout[data-callout="link-brain-comment"] p,\n.xhs-note .callout[data-callout="quote"] p {\n  margin: 0.25em 0;\n}\n\n/*\n  真·左右两栏（Owner 2026-09-15）：grid 两列——左栏 `.lb-side`（图片+作者）sticky 固定，\n  右栏 `.lb-main`（正文+评论）随页滚动。正文改成 HTML（`_body_html`），整块 `.lb-note`\n  是一个连续 HTML 块、内部无空行，Obsidian 不会把它闭合，两个容器才立得住。\n  48.5% 是此前等宽两栏的比例；图片 width/max-height/object-fit 不动、头像不动（Owner：其他比例不变）。\n*/\n.xhs-note .lb-note {\n  display: grid;\n  grid-template-columns: 48.5% 1fr;\n  column-gap: var(--lbn-gap);\n  align-items: start;\n  width: 100%;\n  min-width: 0;\n}\n\n.xhs-note .lb-note.lb-no-media {\n  display: block;\n  max-width: 780px;\n  margin-inline: auto;\n}\n\n.xhs-note .lb-side {\n  position: sticky;\n  top: 8px;\n  align-self: start;\n  min-width: 0;\n}\n\n.xhs-note .lb-main {\n  min-width: 0;\n  height: min(78vh, 860px);\n  display: flex;\n  flex-direction: column;\n  overflow: hidden;\n}\n\n.xhs-note .inline-title { display: none; }\n.xhs-note .lb-scroll { overflow-y: auto; min-height: 0; padding-right: 12px; scrollbar-width: thin; }\n.xhs-note .lb-no-media .lb-main { height: auto; }\n.xhs-note .lb-author-row { flex-shrink: 0; }\n.xhs-note .lb-note-title { font-size: 1.2em; line-height: 1.5; margin: 0 0 14px; }\n/* 1031 B 站多 P：标题下面「分 P　P1 P2 …」，当前这 P 实心 */\n.xhs-note .lb-parts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: -6px 0 14px; font-size: 13px; }\n.xhs-note .lb-parts-label { color: var(--text-muted); margin-right: 2px; }\n.xhs-note .lb-part { padding: 1px 10px; border-radius: 999px; border: 1px solid var(--background-modifier-border); color: var(--text-normal); text-decoration: none; cursor: pointer; font-variant-numeric: tabular-nums; }\n.xhs-note .lb-part:hover { border-color: var(--interactive-accent); color: var(--text-accent); }\n.xhs-note .lb-part.is-current { background: var(--interactive-accent); border-color: var(--interactive-accent); color: var(--text-on-accent); cursor: default; }\n/* 1031 她：B 站笔记——标题就是原文链接；视频左栏默认放大到 60%，右下角拖着改宽（note-tools.js 存本机）；视频外面不要灰底 */\n.xhs-note .lb-title-link { color: inherit; text-decoration: none; }\n.xhs-note .lb-title-link:hover { color: var(--text-accent); }\n.xhs-note .lb-note[data-lb-item^="bili-"] { grid-template-columns: var(--lb-side-w, 60%) 1fr; }\n.xhs-note .lb-note[data-lb-item^="bili-"] .lb-media { position: relative; }\n.xhs-note .lb-note[data-lb-item^="bili-"] .lb-carousel { background: transparent; }\n.xhs-note .lb-note[data-lb-item^="bili-"] .lb-slide video { display: block; background: #000; border-radius: var(--lbn-radius); }\n.xhs-note .lb-side-resize { position: absolute; right: -6px; bottom: -6px; width: 18px; height: 18px; cursor: nwse-resize; z-index: 7; opacity: .35; transition: opacity .15s; touch-action: none; }\n.xhs-note .lb-side-resize::before { content: ""; position: absolute; right: 5px; bottom: 5px; width: 8px; height: 8px; border-right: 2px solid var(--text-muted); border-bottom: 2px solid var(--text-muted); }\n.xhs-note .lb-media:hover .lb-side-resize, .xhs-note .lb-side-resize.is-dragging { opacity: 1; }\n.lb-inbox .metadata-container,.lb-catalog .metadata-container { display: none!important; }\n.lb-catalog .inline-title { display: none!important; }\n\n.xhs-note .lb-media {\n  width: 100%;               /* 图片占满左栏（Owner 2026-09-07：图左评论右） */\n  margin: 2px 0 12px;\n  min-width: 0;\n}\n\n/* 只有手机大小才收成单栏；此时左栏不再 sticky。桌面 / 普通窄 pane 继续左固定右滚动。 */\n@container link-brain-note (max-width: 600px) {\n  .xhs-note .lb-note {\n    display: block;\n  }\n  .xhs-note .lb-side {\n    position: static;\n    margin-bottom: 14px;\n  }\n  .xhs-note .lb-main { height: auto; overflow: visible; }\n  .xhs-note .lb-scroll { overflow: visible; }\n  .xhs-note .lb-media {\n    width: 100%;\n    margin: 0 0 14px;\n  }\n}\n\n.xhs-note .lb-carousel {\n  position: relative;\n  display: flex !important;\n  width: 100%;\n  min-width: 0;\n  overflow-x: auto !important;\n  overflow-y: hidden;\n  overscroll-behavior-inline: contain;\n  scroll-snap-type: x mandatory;\n  scroll-behavior: smooth;\n  border-radius: var(--lbn-radius);\n  background: var(--background-secondary);\n  scrollbar-width: thin;\n  scrollbar-color: color-mix(in srgb, var(--text-muted) 28%, transparent) transparent;\n}\n\n.xhs-note .lb-slide {\n  position: relative;\n  flex: 0 0 100% !important;\n  width: 100%;\n  min-width: 100% !important;\n  margin: 0 !important;\n  scroll-snap-align: start;\n  scroll-snap-stop: always;\n  display: grid;\n  place-items: center;\n  overflow: hidden;\n}\n\n.xhs-note .lb-slide img {\n  display: block;\n  width: 100%;\n  height: auto;\n  max-height: min(78vh, 860px);\n  object-fit: contain;\n  object-position: center;\n  border-radius: var(--lbn-radius);\n  margin: 0;\n}\n\n.xhs-note .lb-counter {\n  position: absolute;\n  top: 12px;\n  right: 12px;\n  z-index: 4;\n  padding: 4px 8px;\n  border-radius: 999px;\n  font-size: 12px;\n  line-height: 1;\n  color: white;\n  background: rgb(0 0 0 / 0.56);\n  backdrop-filter: blur(5px);\n}\n\n.xhs-note .lb-video-badge {\n  position: absolute;\n  left: 12px;\n  bottom: 12px;\n  z-index: 4;\n  padding: 6px 10px;\n  border-radius: 999px;\n  font-size: 12px;\n  font-weight: 650;\n  color: white;\n  background: rgb(0 0 0 / 0.68);\n  pointer-events: none;\n}\n\n.xhs-note .lb-detail {\n  font-size: var(--lb-body-size);\n  line-height: 1.72;\n  overflow-wrap: anywhere;\n}\n\n.xhs-note .lb-author-row {\n  display: flex;\n  align-items: center;\n  gap: 9px;\n  margin: 2px 0 14px;\n}\n\n/* 恢复 9/4 晚上稳定版：30px、无外框，不再用 9/5 凌晨的 28px + border。 */\n.xhs-note .lb-author-dot {\n  width: 30px;\n  height: 30px;\n  flex: 0 0 30px;\n  border-radius: 50%;\n  background: color-mix(in srgb, var(--interactive-accent) 24%, var(--background-secondary));\n}\n\n.xhs-note .lb-author-copy {\n  min-width: 0;\n  line-height: 1.3;\n}\n\n.xhs-note .lb-author-name {\n  font-weight: 700;\n  color: var(--text-normal);\n}\n\n.xhs-note .lb-post-meta {\n  margin-top: 2px;\n  font-size: 0.78em;\n  color: var(--lb-muted);\n}\n\n/* 正文现在是 HTML `<p>`（在 .lb-body 里）；字号/行高保持原样。 */\n.xhs-note .lb-body p {\n  font-size: var(--lb-body-size);\n  line-height: 1.72;\n  color: var(--text-normal);\n  margin: 0 0 0.82em;\n  overflow-wrap: anywhere;\n}\n\n.xhs-note .lb-body p:last-child {\n  margin-bottom: 0;\n}\n\n.xhs-note mark {\n  border-radius: 3px;\n  padding: 0 2px;\n}\n/* 1015 作者：划重点默认黄色，可换绿 / 蓝 / 粉 / 紫；点一下已划的出小条（换色 / 取消） */\n.xhs-note mark { background: rgba(255, 214, 10, .42); color: inherit; }\n.theme-dark .xhs-note mark { background: rgba(255, 214, 10, .32); }\n.xhs-note mark.lb-hl-green { background: rgba(80, 200, 120, .34); }\n.xhs-note mark.lb-hl-blue { background: rgba(80, 160, 255, .32); }\n.xhs-note mark.lb-hl-pink { background: rgba(255, 120, 170, .32); }\n.xhs-note mark.lb-hl-purple { background: rgba(170, 120, 255, .32); }\nbody.lb-actions-on .xhs-note .lb-scroll mark { cursor: pointer; }\n.xhs-note mark.lb-mark-pending { opacity: .65; }\n.lb-hl-pop { position: fixed; z-index: var(--layer-menu, 65); display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 999px; background: var(--background-primary); border: 1px solid var(--background-modifier-border); box-shadow: 0 4px 16px rgba(0, 0, 0, .16); }\n.lb-hl-pop button { box-shadow: none !important; cursor: pointer; }\n.lb-hl-pop .lb-hl-dot { width: 18px; height: 18px; padding: 0 !important; border-radius: 50% !important; border: 2px solid transparent !important; }\n.lb-hl-pop .lb-hl-dot.is-on { border-color: var(--text-normal) !important; }\n.lb-hl-pop .lb-hl-dot-yellow { background: rgb(255, 214, 10) !important; }\n.lb-hl-pop .lb-hl-dot-green { background: rgb(80, 200, 120) !important; }\n.lb-hl-pop .lb-hl-dot-blue { background: rgb(80, 160, 255) !important; }\n.lb-hl-pop .lb-hl-dot-pink { background: rgb(255, 120, 170) !important; }\n.lb-hl-pop .lb-hl-dot-purple { background: rgb(170, 120, 255) !important; }\n.lb-hl-pop .lb-hl-off { height: auto !important; padding: 1px 6px !important; border: 0 !important; background: transparent !important; color: var(--text-muted); font-size: 12px; }\n.lb-hl-pop .lb-hl-off:hover { color: var(--text-normal); }\n/* 1015 作者：正文下面「视频文字稿 / 视频画面文字」折叠标题改小字、浅色 */\n.xhs-note details.lb-transcript > summary { font-size: 12px; color: var(--text-faint); font-weight: 400; cursor: pointer; }\n.xhs-note details.lb-transcript > summary:hover { color: var(--text-muted); }\n\n\n/* 顶部原文/机读版/附件：保留 9/5 已确认的分隔符间距。 */\n.xhs-note .callout[data-callout="link-brain-file"] {\n  margin: 2px 0 14px;\n  padding: 0;\n  border: 0;\n  border-radius: 0;\n  background: transparent;\n  box-shadow: none;\n  mix-blend-mode: normal;\n  font-size: 0.86em;\n  color: var(--text-muted);\n}\n\n.xhs-note .callout[data-callout="link-brain-file"] .callout-title {\n  display: none;\n}\n\n.xhs-note .callout[data-callout="link-brain-file"] .callout-content {\n  padding: 0;\n}\n\n.xhs-note .callout[data-callout="link-brain-file"] p {\n  margin: 0;\n  word-spacing: 0.32em;\n  line-height: 1.75;\n}\n\n.xhs-note .callout[data-callout="link-brain-file"] p + p {\n  margin-top: 6px;\n}\n\n.xhs-note .callout[data-callout="link-brain-file"] a,\n.xhs-note .callout[data-callout="link-brain-file"] a.internal-link {\n  color: var(--text-muted);\n  text-decoration: none;\n}\n\n.xhs-note .callout[data-callout="link-brain-file"] a:hover,\n.xhs-note .callout[data-callout="link-brain-file"] a.internal-link:hover {\n  color: var(--interactive-accent);\n  text-decoration: underline;\n}\n\n/* 顶部 原文·机读版 入口：无框，链接用主题的链接色（不再发灰）。Owner 2026-09-17。 */\n.xhs-note .callout[data-callout="lb-topbar"] {\n  margin: 2px 0 16px;\n  padding: 0;\n  border: 0;\n  border-radius: 0;\n  background: transparent;\n  box-shadow: none;\n  mix-blend-mode: normal;\n  font-size: 0.86em;\n}\n.xhs-note .callout[data-callout="lb-topbar"] .callout-title { display: none; }\n.xhs-note .callout[data-callout="lb-topbar"] .callout-content { padding: 0; }\n.xhs-note .callout[data-callout="lb-topbar"] p {\n  margin: 0;\n  word-spacing: 0.28em;\n  line-height: 1.7;\n}\n/* Owner 要发灰，跟下面的附件文件链接一样。 */\n.xhs-note .callout[data-callout="lb-topbar"] a,\n.xhs-note .callout[data-callout="lb-topbar"] a.internal-link {\n  color: var(--text-muted);\n  text-decoration: none;\n}\n.xhs-note .callout[data-callout="lb-topbar"] a:hover,\n.xhs-note .callout[data-callout="lb-topbar"] a.internal-link:hover {\n  color: var(--interactive-accent);\n  text-decoration: underline;\n}\n\n.xhs-note .lb-tags {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 10px;\n  margin: 10px 0 6px;\n}\n\n.xhs-note .lb-tag {\n  display: inline;\n  padding: 0;\n  border-radius: 0;\n  font-size: 0.92em;\n  line-height: 1.65;\n  color: var(--link-color);\n  background: transparent;\n}\n\n.xhs-note .lb-engagement {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 14px;\n  margin: 9px 0 0;\n  padding-bottom: 12px;\n  border-bottom: 1px solid var(--lbn-line);\n  font-size: 0.78em;\n  color: var(--lb-muted);\n}\n\n.xhs-note .lb-comments {\n  margin-top: 14px;\n}\n\n.xhs-note .lb-comment {\n  margin: 0 0 17px;\n  padding: 0;\n  border: 0;\n  background: transparent;\n  font-size: var(--lb-comment-size);\n  line-height: 1.62;\n}\n\n.xhs-note .lb-comment-author {\n  margin-bottom: 2px;\n  font-family: var(--lb-font-body);\n  font-size: 0.86em;\n  font-weight: 600;\n  color: var(--text-muted);\n}\n\n.xhs-note .lb-comment-text {\n  font-family: "Kaiti SC", STKaiti, KaiTi, "楷体", serif;\n  font-size: 1.04em;\n  color: var(--text-normal);\n  overflow-wrap: anywhere;\n}\n\n.xhs-note .lb-reply-target {\n  color: var(--text-muted);\n}\n\n.xhs-note .lb-comment-actions {\n  margin-top: 2px;\n  font-family: var(--lb-font-body);\n  font-size: 0.72em;\n  color: var(--text-faint);\n}\n\n.xhs-note .lb-replies {\n  position: relative;\n  margin-top: 8px;\n  margin-left: clamp(8px, 1.25vw, 15px);\n  padding-left: clamp(11px, 1.45vw, 17px);\n  border-left: 1px solid var(--lb-reply-line);\n}\n\n.xhs-note .lb-reply {\n  margin-bottom: 10px;\n  font-size: 0.97em;\n}\n\n.xhs-note .lb-comments-note {\n  margin: 0 0 10px;\n  padding: 6px 10px;\n  border-radius: 6px;\n  background: var(--background-secondary);\n  font-size: 0.8em;\n  color: var(--text-muted);\n}\n\n.xhs-note .lb-more-replies {\n  margin-top: 1px;\n  font-family: var(--lb-font-body);\n  font-size: 0.76em;\n  color: var(--text-muted);\n}\n\n.xhs-note .lb-comment-media {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 6px;\n  margin-top: 7px;\n}\n\n.xhs-note .lb-comment-image {\n  width: auto;\n  max-width: min(180px, 48%);\n  max-height: 180px;\n  border-radius: 9px;\n  object-fit: contain;\n  margin: 0;\n}\n/* 0928 Owner：表情包小一点，截图/表格/流程图大一点，多张并排 */\n.xhs-note .lb-comment-image.lb-ci-sticker { max-width: 96px; max-height: 96px; }\n.xhs-note .lb-comment-image.lb-ci-photo { max-width: min(260px, 70%); max-height: 260px; }\n.xhs-note .lb-comment-image.lb-ci-doc { max-width: 100%; max-height: 520px; }\n.xhs-note .lb-comment-media.lb-ci-n2,\n.xhs-note .lb-comment-media.lb-ci-n3 { display: grid; gap: 6px; align-items: start; }\n.xhs-note .lb-comment-media.lb-ci-n2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }\n.xhs-note .lb-comment-media.lb-ci-n3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }\n.xhs-note .lb-ci-n2 .lb-comment-image.lb-ci-doc,\n.xhs-note .lb-ci-n3 .lb-comment-image.lb-ci-doc,\n.xhs-note .lb-ci-n2 .lb-comment-image.lb-ci-photo,\n.xhs-note .lb-ci-n3 .lb-comment-image.lb-ci-photo { width: 100%; max-width: 100%; max-height: 360px; object-fit: cover; object-position: top; }\n/* 机读版里的 Mermaid 流程图：缩放到一屏宽，不横向拖（0928 Owner：别像清明上河图） */\n.markdown-rendered .mermaid svg { max-width: 100% !important; height: auto; }\n.markdown-rendered .mermaid { overflow: visible; text-align: center; }\n\n.xhs-note .lb-empty {\n  color: var(--lb-muted);\n  font-size: 0.9em;\n}\n\n/* 600–800px 仍保持两栏；这里只保留原来的图片高度/文字响应规则，不再改 lb-media 宽度。 */\n@container link-brain-note (max-width: 800px) {\n  .xhs-note .lb-slide img {\n    max-height: 70vh;\n  }\n\n  .xhs-note .lb-detail {\n    font-size: clamp(15px, 3.6cqi, 16px);\n    line-height: 1.68;\n  }\n\n  .xhs-note .lb-replies {\n    margin-left: 6px;\n    padding-left: 10px;\n  }\n\n  .xhs-note .lb-comment {\n    font-size: clamp(13.8px, 3.4cqi, 15px);\n  }\n}\n\n@container link-brain-note (max-width: 480px) {\n  .xhs-note .inline-title {\n    font-size: clamp(1.32rem, 6.4cqi, 1.68rem);\n  }\n\n  .xhs-note .lb-counter,\n  .xhs-note .lb-video-badge {\n    font-size: 11px;\n  }\n\n  .xhs-note .lb-author-dot {\n    width: 27px;\n    height: 27px;\n    flex-basis: 27px;\n  }\n\n  .xhs-note .lb-replies {\n    margin-left: 3px;\n    padding-left: 8px;\n  }\n}\n\n/* Search reader: images, author text and comments form one vertical document. */\n.lb-source-reader .lb-note{display:block!important;}\n.lb-source-reader .lb-side{position:static!important;}\n.lb-source-reader .lb-main{height:auto!important;overflow:visible!important;}\n.lb-source-reader .lb-scroll{overflow:visible!important;}\n.lb-source-reader .lb-slide img,.lb-source-reader .lb-slide video{max-height:48vh!important;}\n\n/* Controls sit outside the media rather than over the picture/video. */\n.lb-visually-hidden{position:absolute!important;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;}\n.xhs-note .lb-media{position:relative;}\n.xhs-note .lb-carousel:has(video)::scroll-button(left),.xhs-note .lb-carousel:has(video)::scroll-button(right){content:none!important;display:none!important;}\n@supports selector(.lb-carousel::scroll-button(left)){\n .xhs-note .lb-carousel:not(:has(video))::scroll-button(left),.xhs-note .lb-carousel:not(:has(video))::scroll-button(right){position:absolute;top:50%;transform:translateY(-50%);z-index:5;width:34px;height:34px;border:0;border-radius:50%;color:white;background:rgb(0 0 0 / .45);font-size:28px;line-height:1;opacity:0;cursor:pointer;}\n .xhs-note .lb-carousel:not(:has(video)):has(.lb-slide:nth-child(2))::scroll-button(left){content:\'‹\';left:8px;right:auto;}\n .xhs-note .lb-carousel:not(:has(video)):has(.lb-slide:nth-child(2))::scroll-button(right){content:\'›\';right:8px;left:auto;}\n .xhs-note .lb-carousel:hover::scroll-button(left),.xhs-note .lb-carousel:hover::scroll-button(right){opacity:1;}\n}\n.xhs-note .lb-counter{right:48px;}\n.xhs-note .lb-carousel:has(video) .lb-slide:not(:has(video)){display:none!important;}\n.xhs-note .lb-carousel:has(video){overflow:hidden!important;}\n.xhs-note .lb-media-pin{position:absolute;right:8px;top:8px;z-index:6;border:0;box-shadow:0 1px 4px #0002;background:var(--background-primary);color:var(--text-muted);border-radius:50%;width:30px;height:30px;padding:6px;cursor:pointer;}\n.xhs-note .lb-media-pin svg{display:block;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;}\n.xhs-note .lb-media-pin[aria-pressed=true]{color:var(--text-normal);}.xhs-note .lb-media-pin[aria-pressed=true] svg{fill:currentColor;}\n.xhs-note .lb-media:has(.lb-media-tools) .lb-counter{display:none;}\n.xhs-note .lb-media-tools{display:flex;align-items:center;justify-content:center;gap:16px;margin-top:8px;}\n.xhs-note .lb-media-tools button{background:transparent;box-shadow:none;border:0;color:var(--text-muted);font:inherit;font-size:13px;padding:4px 10px;height:30px;cursor:pointer;}\n.xhs-note .lb-media-tools button:first-child,.xhs-note .lb-media-tools button:last-child{font-size:18px;}\n.xhs-note .lb-media-tools .lb-video-speed{font-size:13px!important;touch-action:none;cursor:ew-resize;user-select:none;}\n.xhs-note .lb-thumbnails{display:grid;grid-template-columns:repeat(auto-fill,minmax(56px,1fr));gap:7px;max-height:240px;overflow:auto;margin-top:10px;padding:4px;}\n.xhs-note .lb-thumbnails[hidden]{display:none!important;}\n.xhs-note .lb-thumbnails button{display:flex;flex-direction:column;align-items:center;gap:3px;height:auto;padding:3px;border:1px solid transparent;background:var(--background-secondary);box-shadow:none;font-size:11px;color:var(--text-muted);}\n.xhs-note .lb-thumbnails button.is-current{border-color:var(--text-muted);}\n.xhs-note .lb-thumbnails img{height:62px;width:100%;object-fit:cover;margin:0;border-radius:3px;}\n.xhs-note .lb-note.lb-media-free .lb-side{position:static!important;}\n.xhs-note .lb-note.lb-media-free .lb-main{height:auto!important;overflow:visible!important;}\n.xhs-note .lb-note.lb-media-free .lb-scroll{overflow:visible!important;}\n.lb-source-reader .lb-note.lb-media-locked{display:flex!important;flex-direction:column;height:var(--lb-reader-height,calc(100vh - 150px));}\n.lb-source-reader .lb-media-locked .lb-side{flex:none;width:100%;}\n.lb-source-reader .lb-media-locked .lb-slide img,.lb-source-reader .lb-media-locked .lb-slide video{max-height:min(36vh,calc(var(--lb-reader-height,100vh) * .42))!important;}\n.lb-source-reader .lb-media-locked .lb-main{flex:1;min-height:100px;width:100%;height:auto!important;overflow:hidden!important;}\n.lb-source-reader .lb-media-locked .lb-scroll{overflow:auto!important;}\n@container link-brain-note (max-width:600px){\n .xhs-note .lb-note.lb-media-locked{display:flex;flex-direction:column;height:var(--lb-reader-height,calc(100vh - 150px));}\n .xhs-note .lb-media-locked .lb-side{flex:none;width:100%;}\n .xhs-note .lb-media-locked .lb-slide img,.xhs-note .lb-media-locked .lb-slide video{max-height:min(36vh,calc(var(--lb-reader-height,100vh) * .42))!important;}\n .xhs-note .lb-media-locked .lb-main{flex:1;min-height:100px;width:100%;overflow:hidden;}\n .xhs-note .lb-media-locked .lb-scroll{overflow:auto;}\n}\n\n/* Evidence stays in the existing reader; no extra window. */\n.lb-evidence-bar{position:sticky;top:0;z-index:8;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 12px;background:var(--background-primary);border-bottom:1px solid var(--background-modifier-border);font-size:12px;}\n.lb-evidence-bar details{max-width:100%;}.lb-evidence-bar blockquote{max-height:180px;overflow:auto;white-space:pre-wrap;}\n/* 1026 作者：不要紫色框——淡黄底，像荧光笔 */\n.lb-evidence-hit{outline:none!important;background:rgba(255,214,102,.38)!important;border-radius:3px;}\n/* 1022 落到图 / 视频上：描圈会被轮播裁掉，改外发光脉冲 */\n.lb-media-hit{outline:none!important;box-shadow:0 0 0 3px rgba(255,190,70,.75)!important;border-radius:6px;}\n@keyframes lbmediahit{0%,100%{box-shadow:0 0 0 4px var(--interactive-accent),0 0 18px 4px var(--interactive-accent)}50%{box-shadow:0 0 0 1px var(--interactive-accent),0 0 4px 1px var(--interactive-accent)}}\n\n/* Hide only this library\'s internal data from the everyday file tree. */\n.nav-folder:has(> .nav-folder-title[data-path="_archive"]),\n.nav-folder:has(> .nav-folder-title[data-path="_trash"]),\n.nav-folder:has(> .nav-folder-title[data-path="知识库【小红书】/_archive"]),\n.nav-folder:has(> .nav-folder-title[data-path="知识库【小红书】/_trash"]){display:none;}\n\n/* Lock the reading viewport as well as the inner article. */\n.lb-pane-locked{overflow:hidden!important;overscroll-behavior:none;}\n.xhs-note .lb-note.lb-media-locked{height:var(--lb-reader-height,78vh);overflow:hidden;}\n.xhs-note .lb-media-locked .lb-main{height:100%!important;min-height:0!important;overflow:hidden!important;}\n.xhs-note .lb-media-locked .lb-scroll{flex:1;min-height:0;overflow:auto!important;overscroll-behavior:contain;}\n.xhs-note .lb-media-locked .lb-slide img,.xhs-note .lb-media-locked .lb-slide video{max-height:calc(var(--lb-reader-height,78vh) - 50px);}\n/* 0929 Owner：钉住时左栏图片下的批注输入框也要够得着——左栏自己能滚 */\n.xhs-note .lb-media-locked .lb-side{max-height:var(--lb-reader-height,78vh);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;}\n\n/* 语音评论（0926）：标签 + 站点自带转写 + 播放器，素净 */\n.xhs-note .lb-comment-audio { margin-top: 6px; display: flex; flex-direction: column; gap: 4px; }\n.xhs-note .lb-comment-audio-label { font-size: 12px; color: var(--text-muted); }\n.xhs-note .lb-comment-asr { font-size: 13px; color: var(--text-normal); line-height: 1.55; }\n.xhs-note .lb-comment-audio audio { height: 32px; max-width: 280px; }\n\n/* 0926 Owner：固定按钮平时隐藏，鼠标移到图片/视频上才出现 */\n.xhs-note .lb-media-pin{opacity:0;transition:opacity .15s;}\n.xhs-note .lb-media:hover .lb-media-pin,.xhs-note .lb-media-pin:focus-visible{opacity:1;}\n/* 0926 Owner：图片滑动条不显示横向滚动条（用左右箭头/滚轮/←→翻页） */\n.xhs-note .lb-carousel{scrollbar-width:none;}\n.xhs-note .lb-carousel::-webkit-scrollbar{display:none;}\n\n/* 10-04 Owner：正文不要上下拖动的滚动条——右栏正文 / 评论（.lb-scroll）、钉住时左栏图片区（.lb-side）、整页阅读区都只藏滚动条外观，\n   滚轮 / 触摸 / 键盘照样能滚；不改任何尺寸和布局（两栏 grid、sticky、批注框位置都不动） */\n.markdown-preview-view.xhs-note,\n.markdown-source-view.xhs-note .cm-scroller,\n.xhs-note .lb-main,\n.xhs-note .lb-scroll,\n.xhs-note .lb-side,\n.xhs-note .lb-media-locked .lb-side { scrollbar-width: none; }\n.markdown-preview-view.xhs-note::-webkit-scrollbar,\n.markdown-source-view.xhs-note .cm-scroller::-webkit-scrollbar,\n.xhs-note .lb-main::-webkit-scrollbar,\n.xhs-note .lb-scroll::-webkit-scrollbar,\n.xhs-note .lb-side::-webkit-scrollbar { display: none; width: 0; height: 0; }\n\n/* 10-04 Owner：正文里的标签（#codex 那排）外面不要框，只留文字（颜色照旧）。\n   那圈灰框是插件 styles.css 里设置页「要 key / 必需」小标签的 .lb-tag 漏到笔记里来了（插件那边也已收窄到设置页）。 */\n.xhs-note .lb-tags .lb-tag {\n  display: inline;\n  margin: 0;\n  padding: 0;\n  border: 0;\n  border-radius: 0;\n  box-shadow: none;\n  background: transparent;\n  font-size: 0.92em;\n  line-height: 1.65;\n  color: var(--link-color);\n}\n\n/* 10-04 Owner：正文视频的控制条（播放 / 进度 / 音量 / 全屏）和下面那行倍速「1×」平时藏着，鼠标放到视频上才出现；\n   控制条的显隐由插件 media-nav.js 切 video 的 controls 属性（键盘 Tab 到视频上也会出现），这里只管倍速那一行：用透明度，不占位变化 */\n.xhs-note .lb-media:has(video) .lb-media-tools { opacity: 0; transition: opacity .15s; }\n.xhs-note .lb-media:has(video):hover .lb-media-tools,\n.xhs-note .lb-media:has(video):focus-within .lb-media-tools { opacity: 1; }\n@media (hover: none) { .xhs-note .lb-media:has(video) .lb-media-tools { opacity: 1; } }\n\n/* ── 批次 D · L3 笔记页（10-08）：只在末尾追加，已有规则一条不改；插件把同一份（note.css）注入 head ── */\n/* N8 / N14：「现在抓全部评论」入口——只在桌面插件开着时显示（note-actions 给 body 加 lb-actions-on），手机上 / 插件没开时不露点了没反应的字 */\n.xhs-note .lb-act { display: none; }\nbody.lb-actions-on .xhs-note .lb-act { display: inline; margin-left: 8px; color: var(--text-muted); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; font-size: .95em; }\nbody.lb-actions-on .xhs-note .lb-act:hover { color: var(--interactive-accent); }\n/* N9：正文标签（原帖话题）点了回目录按 #标签 筛：悬停下划线，颜色不变、不加框 */\nbody.lb-actions-on .xhs-note .lb-tags .lb-tag { cursor: pointer; }\nbody.lb-actions-on .xhs-note .lb-tags .lb-tag:hover { text-decoration: underline; text-underline-offset: 2px; }\n/* N17：Dataview（或它的 JS 查询）没开时不露批注 bootstrap 的源码，由页顶提示条说明原因 */\n.xhs-note pre.language-dataviewjs, .xhs-note pre:has(> code.language-dataviewjs) { display: none; }\n/* 1102：插件没开时 ```lb-page 批注块同样不露源码 */\n.xhs-note pre.language-lb-page, .xhs-note pre:has(> code.language-lb-page) { display: none; }\n/* N15：钉住时视频的倍速 / 循环行浮在视频左上角（仍只在悬停时出现），让出位置给批注框；视频本身不缩 */\n.xhs-note .lb-media-locked .lb-media:has(video) .lb-media-tools { position: absolute; left: 8px; top: 8px; z-index: 6; margin: 0; gap: 4px; padding: 0 6px; border-radius: 999px; background: rgb(0 0 0 / .45); }\n.xhs-note .lb-media-locked .lb-media:has(video) .lb-media-tools button { color: #fff; }\n/* F6：循环 / 连播和倍速同字号（不被上面 button:first-child / :last-child 的 18px 放大） */\n.xhs-note .lb-media-tools .lb-video-loop, .xhs-note .lb-media-tools .lb-video-playlist { font-size: 13px !important; }\n.xhs-note .lb-media-tools .lb-video-loop[aria-pressed="true"] { color: var(--text-normal); font-weight: 600; }\n/* 1101 作者「这个怎么跑下面去了，应该在视频左上角，播放时隐藏」：没钉住也一样——倍速 / 循环 / 全屏 / 连播浮在视频左上角（悬停才出）；\n   播放中收起，鼠标在画面上动才露 2 秒（media-nav 挂 .lb-playing / .lb-tools-awake；10-31 那条只写进了 note.css 副本，同步时丢了） */\n.xhs-note .lb-media:has(video) .lb-media-tools { position: absolute; left: 8px; top: 8px; z-index: 6; margin: 0; gap: 4px; padding: 0 6px; border-radius: 999px; background: rgb(0 0 0 / .45); }\n.xhs-note .lb-media:has(video) .lb-media-tools button { color: #fff; }\n.xhs-note .lb-media:has(video) .lb-media-tools .lb-video-loop[aria-pressed="true"], .xhs-note .lb-media:has(video) .lb-media-tools .lb-video-full[aria-pressed="true"] { color: #fff; }\n.xhs-note .lb-media.lb-playing:not(.lb-tools-awake) .lb-media-tools { opacity: 0 !important; pointer-events: none; }\n/* N10：划重点先乐观包上的那层（写上之前淡一点；没写上会退回） */\n.xhs-note mark.lb-mark-pending { opacity: .6; }\n/* N6：评论图预写的 width/height 只做占位（防跳），高度仍按比例由宽度算，不让 height 属性变成真高度 */\n.xhs-note .lb-comment-image { height: auto; }\n\n/* ── 1011 作者：打开一篇先露出原始 Markdown（属性块 + 带 link_brain 的 JSON、蓝色「Lb topbar」框、<!-- link-brain:content:start -->）再变正常页 ──\n   插件已让归档笔记直接以阅读视图打开（main.js previewOpenState）；这里是不靠 cssclasses 的第二道：cssclasses 要等 Obsidian\n   解析完这篇的属性才挂到视图上，早一两帧视图上还没有 .xhs-note，上面那些 .xhs-note 规则全不生效。只用归档笔记独有的东西认：\n   ①属性里有 link_brain 的属性块直接不显示；②顶栏 callout（lb-topbar 是我们自己的类型）不靠 .xhs-note 也去框、去标题；\n   ③视图里有带 data-lb-item 的 .lb-note、却还没挂上 .xhs-note 时整页先不露（visibility，占位不变），.xhs-note 一到立刻显示；\n      最多遮 1.2 秒（动画放行），哪怕 cssclasses 被删了也不会一直空白。 */\n.metadata-container:has(.metadata-property[data-property-key="link_brain"]) { display: none !important; }\n.callout[data-callout="lb-topbar"] { margin: 2px 0 16px; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; mix-blend-mode: normal; font-size: 0.86em; }\n.callout[data-callout="lb-topbar"] .callout-title { display: none; }\n.callout[data-callout="lb-topbar"] .callout-content { padding: 0; }\n.callout[data-callout="lb-topbar"] p { margin: 0; }\n.callout[data-callout="lb-topbar"] a, .callout[data-callout="lb-topbar"] a.internal-link { color: var(--text-muted); text-decoration: none; }\n@keyframes lb-unveil { from { visibility: hidden; } to { visibility: visible; } }\n.markdown-preview-view:not(.xhs-note):has(> .markdown-preview-sizer > div > .lb-note[data-lb-item]) > .markdown-preview-sizer,\n.markdown-source-view:not(.xhs-note):has(.lb-note[data-lb-item]) .cm-sizer { animation: lb-unveil 0.01s linear 1.2s both; }\n\n/* 1023：图上角标「n / N」+ 图钉太重（深灰胶囊 + 白圆），改成同一套浅色半透明小胶囊，高度对齐、字号 12px 和正文辅助字一致 */\n.xhs-note .lb-counter{top:10px;right:44px;height:26px;padding:0 10px;display:flex;align-items:center;box-sizing:border-box;font-size:12px;font-variant-numeric:tabular-nums;letter-spacing:.02em;color:rgb(0 0 0 / .72);background:rgb(255 255 255 / .72);backdrop-filter:blur(6px);box-shadow:none;}\n.xhs-note .lb-media-pin{top:10px;right:10px;width:26px;height:26px;padding:5px;background:rgb(255 255 255 / .72);backdrop-filter:blur(6px);box-shadow:none;color:rgb(0 0 0 / .55);}\n.xhs-note .lb-media-pin svg{width:16px;height:16px;}\n.xhs-note .lb-media-pin[aria-pressed=true]{color:rgb(0 0 0 / .85);}\n.theme-dark .xhs-note .lb-counter,.theme-dark .xhs-note .lb-media-pin{background:rgb(0 0 0 / .42);color:rgb(255 255 255 / .85);}\n\n/* 1026 作者「你看它不是全屏」：视频「全屏」= 整块（画面 + 倍速 / 循环 / 连播那一行）铺满屏幕（media-nav fullscreen；不支持时 .lb-fs-fallback 铺满窗口） */\n.xhs-note .lb-media.is-lb-fullscreen { background: #000; display: flex; flex-direction: column; justify-content: center; width: 100vw; height: 100vh; max-width: none; margin: 0; padding: 0; border-radius: 0; }\n.xhs-note .lb-media.is-lb-fullscreen .lb-carousel { flex: 1 1 auto; min-height: 0; height: auto !important; max-height: none !important; }\n.xhs-note .lb-media.is-lb-fullscreen .lb-slide { height: 100% !important; max-height: none !important; display: flex; align-items: center; justify-content: center; background: #000; }\n.xhs-note .lb-media.is-lb-fullscreen .lb-slide video, .xhs-note .lb-media.is-lb-fullscreen .lb-slide img { width: 100% !important; height: 100% !important; max-width: none !important; max-height: none !important; object-fit: contain; border-radius: 0; }\n.xhs-note .lb-media.is-lb-fullscreen .lb-media-tools { position: static !important; opacity: 1 !important; margin: 0; padding: 6px 0; border-radius: 0; background: rgb(0 0 0 / .6); }\n.xhs-note .lb-media.is-lb-fullscreen .lb-media-tools button { color: #fff; }\n.xhs-note .lb-media.is-lb-fullscreen .lb-media-pin { display: none; }\n.xhs-note .lb-media-tools .lb-video-full { font-size: 13px !important; }\n.xhs-note .lb-media-tools .lb-video-full[aria-pressed="true"] { color: var(--text-normal); font-weight: 600; }\n.lb-fs-fallback { position: fixed !important; inset: 0 !important; z-index: var(--layer-modal, 50) !important; width: 100vw !important; height: 100vh !important; max-width: none !important; max-height: none !important; margin: 0 !important; }\n';
+    module2.exports = '/* Link Brain · Xiaohongshu human view\n   只作用于 cssclasses: [link-brain, xhs-note]。\n   render.py 会把这份受管 CSS 同步到 vault/.obsidian/snippets/link-brain.css。\n   Reading View + Live Preview 共用同一套视觉。\n*/\n\n/* lb-tokens:begin — LWA 样式集（1027）。唯一源：link_brain/assets/lb-tokens.css；改这里，再跑 python tools/sync_tokens.py\n   拷进 lb-page-lib.js 的 LB_SHARED_CSS（页面，手机上也有）、插件 styles.css（设置页）、link-brain.css / note.css（笔记页）。\n   tests/test_tokens_1027.py 锁住四份逐字相同。规则：新界面只用这里的名字（CONVENTIONS「样式集」），不再手写字体栈 / 字号 / 灰。\n   黑白为主：颜色全映射到 Obsidian 主题变量，深浅色都跟着走；橙 / 红只给状态。\n   用户能改的五个（目录「Aa 样式」，存插件设置 catalogLayout.theme）：标题字体 / 正文字体 / 数字字体 / 字号倍数 / 卡片间距，\n   由 LB.applyTheme / plugin.applyTheme 写成页面根上的行内变量，只在 body 上给默认值。 */\nbody{--lb-warn:var(--text-warning,var(--color-orange));--lb-warn-bg:var(--background-secondary);--lb-warn-border:var(--background-modifier-border);--lb-danger:var(--text-error);--lb-danger-bg:var(--background-secondary);--lb-ok:var(--text-success,var(--color-green));--lb-star:var(--color-yellow,#d9a21b);}\n@supports (color: color-mix(in srgb, red, blue)){body{--lb-warn-bg:color-mix(in srgb,var(--lb-warn) 14%,var(--background-primary));--lb-warn-border:color-mix(in srgb,var(--lb-warn) 35%,var(--background-modifier-border));--lb-danger-bg:color-mix(in srgb,var(--text-error) 12%,var(--background-primary));}}\nbody{--lb-font-title-base:"LB Cinzel","Cinzel","Trajan Pro","Times New Roman",serif;--lb-font-serif:"Noto Serif SC","Source Han Serif SC","Source Han Serif CN","Songti SC","STSong","SimSun",serif;--lb-font-num-base:"LB Cormorant","Cormorant Garamond",Georgia,"Noto Serif SC","Songti SC","SimSun",serif;--lb-font-body-base:"Noto Sans SC","Segoe UI","Microsoft YaHei UI",sans-serif;--lb-font-title:var(--lb-font-title-base);--lb-font-num:var(--lb-font-num-base);--lb-font-body:var(--lb-font-body-base);--lb-scale:1;--lb-gap:24px;--lb-space-1:4px;--lb-space-2:8px;--lb-space-3:12px;--lb-space-4:16px;--lb-space-5:24px;--lb-space-6:32px;--lb-radius:8px;--lb-radius-pill:999px;--lb-ctl-h:34px;--lb-num-feat:lining-nums tabular-nums;}\nbody,.lb-page-host,.lb-scope{--lb-ink:var(--text-normal);--lb-muted:var(--text-muted);--lb-faint:var(--text-faint);--lb-line:var(--background-modifier-border);--lb-surface:var(--background-primary);--lb-soft:var(--background-secondary);--lb-accent:var(--text-normal);--lb-fs-display:calc(clamp(30px,6.5cqi,96px) * var(--lb-scale,1));--lb-fs-h1:calc(18px * var(--lb-scale,1));--lb-fs-h2:calc(16px * var(--lb-scale,1));--lb-fs-body:calc(13.5px * var(--lb-scale,1));--lb-fs-small:calc(12px * var(--lb-scale,1));--lb-fs-micro:calc(11px * var(--lb-scale,1));--lb-fs-num-lg:calc(34px * var(--lb-scale,1));--lb-fs-num:calc(15px * var(--lb-scale,1));}\n.lb-btn{display:inline-flex;align-items:center;justify-content:center;gap:var(--lb-space-2);height:var(--lb-ctl-h);padding:0 var(--lb-space-4);border:1px solid var(--lb-line);border-radius:var(--lb-radius);background:var(--lb-surface);color:var(--lb-ink);box-shadow:none;font:500 var(--lb-fs-body)/1 var(--lb-font-body);white-space:nowrap;cursor:pointer;transition:background-color .15s,color .15s,border-color .15s;}\n.lb-btn:hover{border-color:var(--lb-ink);}\n.lb-btn:disabled,.lb-btn[aria-disabled="true"]{opacity:.45;cursor:default;}\n.lb-btn.is-primary{background:var(--lb-accent);border-color:var(--lb-accent);color:var(--lb-surface);}\n.lb-btn-pill{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:var(--lb-ctl-h);padding:0 14px;border:1px solid var(--lb-ink);border-radius:var(--lb-radius-pill);background:var(--lb-surface);color:var(--lb-ink);box-shadow:none;font:500 var(--lb-fs-body)/1 var(--lb-font-body);white-space:nowrap;cursor:pointer;transition:background-color .2s,color .2s;}\n.lb-btn-pill:hover,.lb-btn-pill.is-on{background:var(--lb-ink);color:var(--lb-surface);}\n.lb-input{height:var(--lb-ctl-h);box-sizing:border-box;padding:0 var(--lb-space-3);border:1px solid var(--lb-line);border-radius:var(--lb-radius);background:var(--lb-surface);color:var(--lb-ink);box-shadow:none;font:var(--lb-fs-body)/1.4 var(--lb-font-body);}\n.lb-input:focus{outline:none;border-color:var(--lb-ink);box-shadow:none;}\n.lb-input::placeholder{color:var(--lb-faint);}\n.lb-label{font:500 var(--lb-fs-small)/1.4 var(--lb-font-body);color:var(--lb-muted);}\n.lb-num:not(input){font-family:var(--lb-font-num);font-style:italic;font-variant-numeric:var(--lb-num-feat);}\n.lb-kicker{font:700 var(--lb-fs-micro)/1 var(--lb-font-title);letter-spacing:.26em;text-transform:uppercase;color:var(--lb-muted);}\n/* lb-tokens:end */\n\n.xhs-note {\n  --lbn-gap: clamp(16px, 2vw, 28px);\n  --lbn-radius: 16px;\n  --lb-body-size: clamp(15px, 1.15vw, 17px);\n  --lb-comment-size: clamp(14px, 1vw, 15.5px);\n  --lbn-line: color-mix(in srgb, var(--text-normal) 12%, transparent);\n  --lb-reply-line: color-mix(in srgb, var(--text-muted) 24%, transparent);\n  --lbn-surface: color-mix(in srgb, var(--background-secondary) 88%, transparent);\n  --file-line-width: 1380px;\n}\n\n/* 容器必须建在父节点上；sizer 自己当容器时会出现断点半生效。 */\n.markdown-preview-view.xhs-note,\n.markdown-source-view.xhs-note {\n  container-type: inline-size;\n  container-name: link-brain-note;\n}\n\n.markdown-preview-view.xhs-note .markdown-preview-sizer,\n.markdown-source-view.xhs-note .cm-contentContainer {\n  width: min(100%, 1380px);\n  max-width: min(100%, 1380px) !important;\n  box-sizing: border-box;\n}\n\n.markdown-preview-view.xhs-note .markdown-preview-sizer {\n  padding-left: clamp(10px, 2vw, 28px);\n  padding-right: clamp(10px, 2vw, 28px);\n}\n\n.xhs-note .metadata-container {\n  display: none !important;\n}\n\n.markdown-source-view.xhs-note .cm-line:has(.cm-comment) {\n  display: none !important;\n}\n\n.xhs-note .inline-title {\n  font-size: clamp(1.42rem, 2.4vw, 2.1rem);\n  line-height: 1.22;\n  margin-bottom: 0.55em;\n  letter-spacing: -0.015em;\n}\n\n.xhs-note .callout[data-callout="link-brain-comment"],\n.xhs-note .callout[data-callout="quote"] {\n  margin: 0 0 clamp(14px, 2vw, 22px);\n  padding: 10px 13px;\n  border: 0;\n  border-left: 3px solid var(--interactive-accent);\n  border-radius: 10px;\n  background: var(--lbn-surface);\n  box-shadow: none;\n}\n\n.xhs-note .callout[data-callout="link-brain-comment"] .callout-title,\n.xhs-note .callout[data-callout="quote"] .callout-title {\n  display: none;\n}\n\n.xhs-note .callout[data-callout="link-brain-comment"] .callout-content,\n.xhs-note .callout[data-callout="quote"] .callout-content {\n  padding: 0;\n  font-size: clamp(13.5px, 1.1vw, 15px);\n  line-height: 1.55;\n}\n\n.xhs-note .callout[data-callout="link-brain-comment"] p,\n.xhs-note .callout[data-callout="quote"] p {\n  margin: 0.25em 0;\n}\n\n/*\n  真·左右两栏（Owner 2026-09-15）：grid 两列——左栏 `.lb-side`（图片+作者）sticky 固定，\n  右栏 `.lb-main`（正文+评论）随页滚动。正文改成 HTML（`_body_html`），整块 `.lb-note`\n  是一个连续 HTML 块、内部无空行，Obsidian 不会把它闭合，两个容器才立得住。\n  48.5% 是此前等宽两栏的比例；图片 width/max-height/object-fit 不动、头像不动（Owner：其他比例不变）。\n*/\n.xhs-note .lb-note {\n  display: grid;\n  grid-template-columns: 48.5% 1fr;\n  column-gap: var(--lbn-gap);\n  align-items: start;\n  width: 100%;\n  min-width: 0;\n}\n\n.xhs-note .lb-note.lb-no-media {\n  display: block;\n  max-width: 780px;\n  margin-inline: auto;\n}\n\n.xhs-note .lb-side {\n  position: sticky;\n  top: 8px;\n  align-self: start;\n  min-width: 0;\n}\n\n.xhs-note .lb-main {\n  min-width: 0;\n  height: min(78vh, 860px);\n  display: flex;\n  flex-direction: column;\n  overflow: hidden;\n}\n\n.xhs-note .inline-title { display: none; }\n.xhs-note .lb-scroll { overflow-y: auto; min-height: 0; padding-right: 12px; scrollbar-width: thin; }\n.xhs-note .lb-no-media .lb-main { height: auto; }\n.xhs-note .lb-author-row { flex-shrink: 0; }\n.xhs-note .lb-note-title { font-size: 1.2em; line-height: 1.5; margin: 0 0 14px; }\n/* 1031 B 站多 P：标题下面「分 P　P1 P2 …」，当前这 P 实心 */\n.xhs-note .lb-parts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: -6px 0 14px; font-size: 13px; }\n.xhs-note .lb-parts-label { color: var(--text-muted); margin-right: 2px; }\n.xhs-note .lb-part { padding: 1px 10px; border-radius: 999px; border: 1px solid var(--background-modifier-border); color: var(--text-normal); text-decoration: none; cursor: pointer; font-variant-numeric: tabular-nums; }\n.xhs-note .lb-part:hover { border-color: var(--interactive-accent); color: var(--text-accent); }\n.xhs-note .lb-part.is-current { background: var(--interactive-accent); border-color: var(--interactive-accent); color: var(--text-on-accent); cursor: default; }\n/* 1031 她：B 站笔记——标题就是原文链接；视频左栏默认放大到 60%，右下角拖着改宽（note-tools.js 存本机）；视频外面不要灰底 */\n.xhs-note .lb-title-link { color: inherit; text-decoration: none; }\n.xhs-note .lb-title-link:hover { color: var(--text-accent); }\n.xhs-note .lb-note[data-lb-item^="bili-"] { grid-template-columns: var(--lb-side-w, 60%) 1fr; }\n.xhs-note .lb-note[data-lb-item^="bili-"] .lb-media { position: relative; }\n.xhs-note .lb-note[data-lb-item^="bili-"] .lb-carousel { background: transparent; }\n.xhs-note .lb-note[data-lb-item^="bili-"] .lb-slide video { display: block; background: #000; border-radius: var(--lbn-radius); }\n.xhs-note .lb-side-resize { position: absolute; right: -6px; bottom: -6px; width: 18px; height: 18px; cursor: nwse-resize; z-index: 7; opacity: .35; transition: opacity .15s; touch-action: none; }\n.xhs-note .lb-side-resize::before { content: ""; position: absolute; right: 5px; bottom: 5px; width: 8px; height: 8px; border-right: 2px solid var(--text-muted); border-bottom: 2px solid var(--text-muted); }\n.xhs-note .lb-media:hover .lb-side-resize, .xhs-note .lb-side-resize.is-dragging { opacity: 1; }\n.lb-inbox .metadata-container,.lb-catalog .metadata-container { display: none!important; }\n.lb-catalog .inline-title { display: none!important; }\n\n.xhs-note .lb-media {\n  width: 100%;               /* 图片占满左栏（Owner 2026-09-07：图左评论右） */\n  margin: 2px 0 12px;\n  min-width: 0;\n}\n\n/* 只有手机大小才收成单栏；此时左栏不再 sticky。桌面 / 普通窄 pane 继续左固定右滚动。 */\n@container link-brain-note (max-width: 600px) {\n  .xhs-note .lb-note {\n    display: block;\n  }\n  .xhs-note .lb-side {\n    position: static;\n    margin-bottom: 14px;\n  }\n  .xhs-note .lb-main { height: auto; overflow: visible; }\n  .xhs-note .lb-scroll { overflow: visible; }\n  .xhs-note .lb-media {\n    width: 100%;\n    margin: 0 0 14px;\n  }\n}\n\n.xhs-note .lb-carousel {\n  position: relative;\n  display: flex !important;\n  width: 100%;\n  min-width: 0;\n  overflow-x: auto !important;\n  overflow-y: hidden;\n  overscroll-behavior-inline: contain;\n  scroll-snap-type: x mandatory;\n  scroll-behavior: smooth;\n  border-radius: var(--lbn-radius);\n  background: var(--background-secondary);\n  scrollbar-width: thin;\n  scrollbar-color: color-mix(in srgb, var(--text-muted) 28%, transparent) transparent;\n}\n\n.xhs-note .lb-slide {\n  position: relative;\n  flex: 0 0 100% !important;\n  width: 100%;\n  min-width: 100% !important;\n  margin: 0 !important;\n  scroll-snap-align: start;\n  scroll-snap-stop: always;\n  display: grid;\n  place-items: center;\n  overflow: hidden;\n}\n\n.xhs-note .lb-slide img {\n  display: block;\n  width: 100%;\n  height: auto;\n  max-height: min(78vh, 860px);\n  object-fit: contain;\n  object-position: center;\n  border-radius: var(--lbn-radius);\n  margin: 0;\n}\n\n.xhs-note .lb-counter {\n  position: absolute;\n  top: 12px;\n  right: 12px;\n  z-index: 4;\n  padding: 4px 8px;\n  border-radius: 999px;\n  font-size: 12px;\n  line-height: 1;\n  color: white;\n  background: rgb(0 0 0 / 0.56);\n  backdrop-filter: blur(5px);\n}\n\n.xhs-note .lb-video-badge {\n  position: absolute;\n  left: 12px;\n  bottom: 12px;\n  z-index: 4;\n  padding: 6px 10px;\n  border-radius: 999px;\n  font-size: 12px;\n  font-weight: 650;\n  color: white;\n  background: rgb(0 0 0 / 0.68);\n  pointer-events: none;\n}\n\n.xhs-note .lb-detail {\n  font-size: var(--lb-body-size);\n  line-height: 1.72;\n  overflow-wrap: anywhere;\n}\n\n.xhs-note .lb-author-row {\n  display: flex;\n  align-items: center;\n  gap: 9px;\n  margin: 2px 0 14px;\n}\n\n/* 恢复 9/4 晚上稳定版：30px、无外框，不再用 9/5 凌晨的 28px + border。 */\n.xhs-note .lb-author-dot {\n  width: 30px;\n  height: 30px;\n  flex: 0 0 30px;\n  border-radius: 50%;\n  background: color-mix(in srgb, var(--interactive-accent) 24%, var(--background-secondary));\n}\n\n.xhs-note .lb-author-copy {\n  min-width: 0;\n  line-height: 1.3;\n}\n\n.xhs-note .lb-author-name {\n  font-weight: 700;\n  color: var(--text-normal);\n}\n\n.xhs-note .lb-post-meta {\n  margin-top: 2px;\n  font-size: 0.78em;\n  color: var(--lb-muted);\n}\n\n/* 正文现在是 HTML `<p>`（在 .lb-body 里）；字号/行高保持原样。 */\n.xhs-note .lb-body p {\n  font-size: var(--lb-body-size);\n  line-height: 1.72;\n  color: var(--text-normal);\n  margin: 0 0 0.82em;\n  overflow-wrap: anywhere;\n}\n\n.xhs-note .lb-body p:last-child {\n  margin-bottom: 0;\n}\n\n.xhs-note mark {\n  border-radius: 3px;\n  padding: 0 2px;\n}\n/* 1015 作者：划重点默认黄色，可换绿 / 蓝 / 粉 / 紫；点一下已划的出小条（换色 / 取消） */\n.xhs-note mark { background: rgba(255, 214, 10, .42); color: inherit; }\n.theme-dark .xhs-note mark { background: rgba(255, 214, 10, .32); }\n.xhs-note mark.lb-hl-green { background: rgba(80, 200, 120, .34); }\n.xhs-note mark.lb-hl-blue { background: rgba(80, 160, 255, .32); }\n.xhs-note mark.lb-hl-pink { background: rgba(255, 120, 170, .32); }\n.xhs-note mark.lb-hl-purple { background: rgba(170, 120, 255, .32); }\nbody.lb-actions-on .xhs-note .lb-scroll mark { cursor: pointer; }\n.xhs-note mark.lb-mark-pending { opacity: .65; }\n.lb-hl-pop { position: fixed; z-index: var(--layer-menu, 65); display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 999px; background: var(--background-primary); border: 1px solid var(--background-modifier-border); box-shadow: 0 4px 16px rgba(0, 0, 0, .16); }\n.lb-hl-pop button { box-shadow: none !important; cursor: pointer; }\n.lb-hl-pop .lb-hl-dot { width: 18px; height: 18px; padding: 0 !important; border-radius: 50% !important; border: 2px solid transparent !important; }\n.lb-hl-pop .lb-hl-dot.is-on { border-color: var(--text-normal) !important; }\n.lb-hl-pop .lb-hl-dot-yellow { background: rgb(255, 214, 10) !important; }\n.lb-hl-pop .lb-hl-dot-green { background: rgb(80, 200, 120) !important; }\n.lb-hl-pop .lb-hl-dot-blue { background: rgb(80, 160, 255) !important; }\n.lb-hl-pop .lb-hl-dot-pink { background: rgb(255, 120, 170) !important; }\n.lb-hl-pop .lb-hl-dot-purple { background: rgb(170, 120, 255) !important; }\n.lb-hl-pop .lb-hl-off { height: auto !important; padding: 1px 6px !important; border: 0 !important; background: transparent !important; color: var(--text-muted); font-size: 12px; }\n.lb-hl-pop .lb-hl-off:hover { color: var(--text-normal); }\n/* 1015 作者：正文下面「视频文字稿 / 视频画面文字」折叠标题改小字、浅色 */\n.xhs-note details.lb-transcript > summary { font-size: 12px; color: var(--text-faint); font-weight: 400; cursor: pointer; }\n.xhs-note details.lb-transcript > summary:hover { color: var(--text-muted); }\n\n\n/* 顶部原文/机读版/附件：保留 9/5 已确认的分隔符间距。 */\n.xhs-note .callout[data-callout="link-brain-file"] {\n  margin: 2px 0 14px;\n  padding: 0;\n  border: 0;\n  border-radius: 0;\n  background: transparent;\n  box-shadow: none;\n  mix-blend-mode: normal;\n  font-size: 0.86em;\n  color: var(--text-muted);\n}\n\n.xhs-note .callout[data-callout="link-brain-file"] .callout-title {\n  display: none;\n}\n\n.xhs-note .callout[data-callout="link-brain-file"] .callout-content {\n  padding: 0;\n}\n\n.xhs-note .callout[data-callout="link-brain-file"] p {\n  margin: 0;\n  word-spacing: 0.32em;\n  line-height: 1.75;\n}\n\n.xhs-note .callout[data-callout="link-brain-file"] p + p {\n  margin-top: 6px;\n}\n\n.xhs-note .callout[data-callout="link-brain-file"] a,\n.xhs-note .callout[data-callout="link-brain-file"] a.internal-link {\n  color: var(--text-muted);\n  text-decoration: none;\n}\n\n.xhs-note .callout[data-callout="link-brain-file"] a:hover,\n.xhs-note .callout[data-callout="link-brain-file"] a.internal-link:hover {\n  color: var(--interactive-accent);\n  text-decoration: underline;\n}\n\n/* 顶部 原文·机读版 入口：无框，链接用主题的链接色（不再发灰）。Owner 2026-09-17。 */\n.xhs-note .callout[data-callout="lb-topbar"] {\n  margin: 2px 0 16px;\n  padding: 0;\n  border: 0;\n  border-radius: 0;\n  background: transparent;\n  box-shadow: none;\n  mix-blend-mode: normal;\n  font-size: 0.86em;\n}\n.xhs-note .callout[data-callout="lb-topbar"] .callout-title { display: none; }\n.xhs-note .callout[data-callout="lb-topbar"] .callout-content { padding: 0; }\n.xhs-note .callout[data-callout="lb-topbar"] p {\n  margin: 0;\n  word-spacing: 0.28em;\n  line-height: 1.7;\n}\n/* Owner 要发灰，跟下面的附件文件链接一样。 */\n.xhs-note .callout[data-callout="lb-topbar"] a,\n.xhs-note .callout[data-callout="lb-topbar"] a.internal-link {\n  color: var(--text-muted);\n  text-decoration: none;\n}\n.xhs-note .callout[data-callout="lb-topbar"] a:hover,\n.xhs-note .callout[data-callout="lb-topbar"] a.internal-link:hover {\n  color: var(--interactive-accent);\n  text-decoration: underline;\n}\n\n.xhs-note .lb-tags {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 10px;\n  margin: 10px 0 6px;\n}\n\n.xhs-note .lb-tag {\n  display: inline;\n  padding: 0;\n  border-radius: 0;\n  font-size: 0.92em;\n  line-height: 1.65;\n  color: var(--link-color);\n  background: transparent;\n}\n\n.xhs-note .lb-engagement {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 14px;\n  margin: 9px 0 0;\n  padding-bottom: 12px;\n  border-bottom: 1px solid var(--lbn-line);\n  font-size: 0.78em;\n  color: var(--lb-muted);\n}\n\n.xhs-note .lb-comments {\n  margin-top: 14px;\n}\n\n.xhs-note .lb-comment {\n  margin: 0 0 17px;\n  padding: 0;\n  border: 0;\n  background: transparent;\n  font-size: var(--lb-comment-size);\n  line-height: 1.62;\n}\n\n.xhs-note .lb-comment-author {\n  margin-bottom: 2px;\n  font-family: var(--lb-font-body);\n  font-size: 0.86em;\n  font-weight: 600;\n  color: var(--text-muted);\n}\n\n.xhs-note .lb-comment-text {\n  font-family: "Kaiti SC", STKaiti, KaiTi, "楷体", serif;\n  font-size: 1.04em;\n  color: var(--text-normal);\n  overflow-wrap: anywhere;\n}\n\n.xhs-note .lb-reply-target {\n  color: var(--text-muted);\n}\n\n.xhs-note .lb-comment-actions {\n  margin-top: 2px;\n  font-family: var(--lb-font-body);\n  font-size: 0.72em;\n  color: var(--text-faint);\n}\n\n.xhs-note .lb-replies {\n  position: relative;\n  margin-top: 8px;\n  margin-left: clamp(8px, 1.25vw, 15px);\n  padding-left: clamp(11px, 1.45vw, 17px);\n  border-left: 1px solid var(--lb-reply-line);\n}\n\n.xhs-note .lb-reply {\n  margin-bottom: 10px;\n  font-size: 0.97em;\n}\n\n.xhs-note .lb-comments-note {\n  margin: 0 0 10px;\n  padding: 6px 10px;\n  border-radius: 6px;\n  background: var(--background-secondary);\n  font-size: 0.8em;\n  color: var(--text-muted);\n}\n\n.xhs-note .lb-more-replies {\n  margin-top: 1px;\n  font-family: var(--lb-font-body);\n  font-size: 0.76em;\n  color: var(--text-muted);\n}\n\n.xhs-note .lb-comment-media {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 6px;\n  margin-top: 7px;\n}\n\n.xhs-note .lb-comment-image {\n  width: auto;\n  max-width: min(180px, 48%);\n  max-height: 180px;\n  border-radius: 9px;\n  object-fit: contain;\n  margin: 0;\n}\n/* 0928 Owner：表情包小一点，截图/表格/流程图大一点，多张并排 */\n.xhs-note .lb-comment-image.lb-ci-sticker { max-width: 96px; max-height: 96px; }\n.xhs-note .lb-comment-image.lb-ci-photo { max-width: min(260px, 70%); max-height: 260px; }\n.xhs-note .lb-comment-image.lb-ci-doc { max-width: 100%; max-height: 520px; }\n.xhs-note .lb-comment-media.lb-ci-n2,\n.xhs-note .lb-comment-media.lb-ci-n3 { display: grid; gap: 6px; align-items: start; }\n.xhs-note .lb-comment-media.lb-ci-n2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }\n.xhs-note .lb-comment-media.lb-ci-n3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }\n.xhs-note .lb-ci-n2 .lb-comment-image.lb-ci-doc,\n.xhs-note .lb-ci-n3 .lb-comment-image.lb-ci-doc,\n.xhs-note .lb-ci-n2 .lb-comment-image.lb-ci-photo,\n.xhs-note .lb-ci-n3 .lb-comment-image.lb-ci-photo { width: 100%; max-width: 100%; max-height: 360px; object-fit: cover; object-position: top; }\n/* 机读版里的 Mermaid 流程图：缩放到一屏宽，不横向拖（0928 Owner：别像清明上河图） */\n.markdown-rendered .mermaid svg { max-width: 100% !important; height: auto; }\n.markdown-rendered .mermaid { overflow: visible; text-align: center; }\n\n.xhs-note .lb-empty {\n  color: var(--lb-muted);\n  font-size: 0.9em;\n}\n\n/* 600–800px 仍保持两栏；这里只保留原来的图片高度/文字响应规则，不再改 lb-media 宽度。 */\n@container link-brain-note (max-width: 800px) {\n  .xhs-note .lb-slide img {\n    max-height: 70vh;\n  }\n\n  .xhs-note .lb-detail {\n    font-size: clamp(15px, 3.6cqi, 16px);\n    line-height: 1.68;\n  }\n\n  .xhs-note .lb-replies {\n    margin-left: 6px;\n    padding-left: 10px;\n  }\n\n  .xhs-note .lb-comment {\n    font-size: clamp(13.8px, 3.4cqi, 15px);\n  }\n}\n\n@container link-brain-note (max-width: 480px) {\n  .xhs-note .inline-title {\n    font-size: clamp(1.32rem, 6.4cqi, 1.68rem);\n  }\n\n  .xhs-note .lb-counter,\n  .xhs-note .lb-video-badge {\n    font-size: 11px;\n  }\n\n  .xhs-note .lb-author-dot {\n    width: 27px;\n    height: 27px;\n    flex-basis: 27px;\n  }\n\n  .xhs-note .lb-replies {\n    margin-left: 3px;\n    padding-left: 8px;\n  }\n}\n\n/* Search reader: images, author text and comments form one vertical document. */\n.lb-source-reader .lb-note{display:block!important;}\n.lb-source-reader .lb-side{position:static!important;}\n.lb-source-reader .lb-main{height:auto!important;overflow:visible!important;}\n.lb-source-reader .lb-scroll{overflow:visible!important;}\n.lb-source-reader .lb-slide img,.lb-source-reader .lb-slide video{max-height:48vh!important;}\n\n/* Controls sit outside the media rather than over the picture/video. */\n.lb-visually-hidden{position:absolute!important;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;}\n.xhs-note .lb-media{position:relative;}\n.xhs-note .lb-carousel:has(video)::scroll-button(left),.xhs-note .lb-carousel:has(video)::scroll-button(right){content:none!important;display:none!important;}\n@supports selector(.lb-carousel::scroll-button(left)){\n .xhs-note .lb-carousel:not(:has(video))::scroll-button(left),.xhs-note .lb-carousel:not(:has(video))::scroll-button(right){position:absolute;top:50%;transform:translateY(-50%);z-index:5;width:34px;height:34px;border:0;border-radius:50%;color:white;background:rgb(0 0 0 / .45);font-size:28px;line-height:1;opacity:0;cursor:pointer;}\n .xhs-note .lb-carousel:not(:has(video)):has(.lb-slide:nth-child(2))::scroll-button(left){content:\'‹\';left:8px;right:auto;}\n .xhs-note .lb-carousel:not(:has(video)):has(.lb-slide:nth-child(2))::scroll-button(right){content:\'›\';right:8px;left:auto;}\n .xhs-note .lb-carousel:hover::scroll-button(left),.xhs-note .lb-carousel:hover::scroll-button(right){opacity:1;}\n}\n.xhs-note .lb-counter{right:48px;}\n.xhs-note .lb-carousel:has(video) .lb-slide:not(:has(video)){display:none!important;}\n.xhs-note .lb-carousel:has(video){overflow:hidden!important;}\n.xhs-note .lb-media-pin{position:absolute;right:8px;top:8px;z-index:6;border:0;box-shadow:0 1px 4px #0002;background:var(--background-primary);color:var(--text-muted);border-radius:50%;width:30px;height:30px;padding:6px;cursor:pointer;}\n.xhs-note .lb-media-pin svg{display:block;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;}\n.xhs-note .lb-media-pin[aria-pressed=true]{color:var(--text-normal);}.xhs-note .lb-media-pin[aria-pressed=true] svg{fill:currentColor;}\n.xhs-note .lb-media:has(.lb-media-tools) .lb-counter{display:none;}\n.xhs-note .lb-media-tools{display:flex;align-items:center;justify-content:center;gap:16px;margin-top:8px;}\n.xhs-note .lb-media-tools button{background:transparent;box-shadow:none;border:0;color:var(--text-muted);font:inherit;font-size:13px;padding:4px 10px;height:30px;cursor:pointer;}\n.xhs-note .lb-media-tools button:first-child,.xhs-note .lb-media-tools button:last-child{font-size:18px;}\n.xhs-note .lb-media-tools .lb-video-speed{font-size:13px!important;touch-action:none;cursor:ew-resize;user-select:none;}\n.xhs-note .lb-thumbnails{display:grid;grid-template-columns:repeat(auto-fill,minmax(56px,1fr));gap:7px;max-height:240px;overflow:auto;margin-top:10px;padding:4px;}\n.xhs-note .lb-thumbnails[hidden]{display:none!important;}\n.xhs-note .lb-thumbnails button{display:flex;flex-direction:column;align-items:center;gap:3px;height:auto;padding:3px;border:1px solid transparent;background:var(--background-secondary);box-shadow:none;font-size:11px;color:var(--text-muted);}\n.xhs-note .lb-thumbnails button.is-current{border-color:var(--text-muted);}\n.xhs-note .lb-thumbnails img{height:62px;width:100%;object-fit:cover;margin:0;border-radius:3px;}\n.xhs-note .lb-note.lb-media-free .lb-side{position:static!important;}\n.xhs-note .lb-note.lb-media-free .lb-main{height:auto!important;overflow:visible!important;}\n.xhs-note .lb-note.lb-media-free .lb-scroll{overflow:visible!important;}\n.lb-source-reader .lb-note.lb-media-locked{display:flex!important;flex-direction:column;height:var(--lb-reader-height,calc(100vh - 150px));}\n.lb-source-reader .lb-media-locked .lb-side{flex:none;width:100%;}\n.lb-source-reader .lb-media-locked .lb-slide img,.lb-source-reader .lb-media-locked .lb-slide video{max-height:min(36vh,calc(var(--lb-reader-height,100vh) * .42))!important;}\n.lb-source-reader .lb-media-locked .lb-main{flex:1;min-height:100px;width:100%;height:auto!important;overflow:hidden!important;}\n.lb-source-reader .lb-media-locked .lb-scroll{overflow:auto!important;}\n@container link-brain-note (max-width:600px){\n .xhs-note .lb-note.lb-media-locked{display:flex;flex-direction:column;height:var(--lb-reader-height,calc(100vh - 150px));}\n .xhs-note .lb-media-locked .lb-side{flex:none;width:100%;}\n .xhs-note .lb-media-locked .lb-slide img,.xhs-note .lb-media-locked .lb-slide video{max-height:min(36vh,calc(var(--lb-reader-height,100vh) * .42))!important;}\n .xhs-note .lb-media-locked .lb-main{flex:1;min-height:100px;width:100%;overflow:hidden;}\n .xhs-note .lb-media-locked .lb-scroll{overflow:auto;}\n}\n\n/* Evidence stays in the existing reader; no extra window. */\n.lb-evidence-bar{position:sticky;top:0;z-index:8;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 12px;background:var(--background-primary);border-bottom:1px solid var(--background-modifier-border);font-size:12px;}\n.lb-evidence-bar details{max-width:100%;}.lb-evidence-bar blockquote{max-height:180px;overflow:auto;white-space:pre-wrap;}\n/* 1026 作者：不要紫色框——淡黄底，像荧光笔 */\n.lb-evidence-hit{outline:none!important;background:rgba(255,214,102,.38)!important;border-radius:3px;}\n/* 1022 落到图 / 视频上：描圈会被轮播裁掉，改外发光脉冲 */\n.lb-media-hit{outline:none!important;box-shadow:0 0 0 3px rgba(255,190,70,.75)!important;border-radius:6px;}\n@keyframes lbmediahit{0%,100%{box-shadow:0 0 0 4px var(--interactive-accent),0 0 18px 4px var(--interactive-accent)}50%{box-shadow:0 0 0 1px var(--interactive-accent),0 0 4px 1px var(--interactive-accent)}}\n\n/* Hide only this library\'s internal data from the everyday file tree. */\n.nav-folder:has(> .nav-folder-title[data-path="_archive"]),\n.nav-folder:has(> .nav-folder-title[data-path="_trash"]),\n.nav-folder:has(> .nav-folder-title[data-path$="/_archive"]),\n.nav-folder:has(> .nav-folder-title[data-path$="/_trash"]){display:none;}\n\n/* Lock the reading viewport as well as the inner article. */\n.lb-pane-locked{overflow:hidden!important;overscroll-behavior:none;}\n.xhs-note .lb-note.lb-media-locked{height:var(--lb-reader-height,78vh);overflow:hidden;}\n.xhs-note .lb-media-locked .lb-main{height:100%!important;min-height:0!important;overflow:hidden!important;}\n.xhs-note .lb-media-locked .lb-scroll{flex:1;min-height:0;overflow:auto!important;overscroll-behavior:contain;}\n.xhs-note .lb-media-locked .lb-slide img,.xhs-note .lb-media-locked .lb-slide video{max-height:calc(var(--lb-reader-height,78vh) - 50px);}\n/* 0929 Owner：钉住时左栏图片下的批注输入框也要够得着——左栏自己能滚 */\n.xhs-note .lb-media-locked .lb-side{max-height:var(--lb-reader-height,78vh);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;}\n\n/* 语音评论（0926）：标签 + 站点自带转写 + 播放器，素净 */\n.xhs-note .lb-comment-audio { margin-top: 6px; display: flex; flex-direction: column; gap: 4px; }\n.xhs-note .lb-comment-audio-label { font-size: 12px; color: var(--text-muted); }\n.xhs-note .lb-comment-asr { font-size: 13px; color: var(--text-normal); line-height: 1.55; }\n.xhs-note .lb-comment-audio audio { height: 32px; max-width: 280px; }\n\n/* 0926 Owner：固定按钮平时隐藏，鼠标移到图片/视频上才出现 */\n.xhs-note .lb-media-pin{opacity:0;transition:opacity .15s;}\n.xhs-note .lb-media:hover .lb-media-pin,.xhs-note .lb-media-pin:focus-visible{opacity:1;}\n/* 0926 Owner：图片滑动条不显示横向滚动条（用左右箭头/滚轮/←→翻页） */\n.xhs-note .lb-carousel{scrollbar-width:none;}\n.xhs-note .lb-carousel::-webkit-scrollbar{display:none;}\n\n/* 10-04 Owner：正文不要上下拖动的滚动条——右栏正文 / 评论（.lb-scroll）、钉住时左栏图片区（.lb-side）、整页阅读区都只藏滚动条外观，\n   滚轮 / 触摸 / 键盘照样能滚；不改任何尺寸和布局（两栏 grid、sticky、批注框位置都不动） */\n.markdown-preview-view.xhs-note,\n.markdown-source-view.xhs-note .cm-scroller,\n.xhs-note .lb-main,\n.xhs-note .lb-scroll,\n.xhs-note .lb-side,\n.xhs-note .lb-media-locked .lb-side { scrollbar-width: none; }\n.markdown-preview-view.xhs-note::-webkit-scrollbar,\n.markdown-source-view.xhs-note .cm-scroller::-webkit-scrollbar,\n.xhs-note .lb-main::-webkit-scrollbar,\n.xhs-note .lb-scroll::-webkit-scrollbar,\n.xhs-note .lb-side::-webkit-scrollbar { display: none; width: 0; height: 0; }\n\n/* 10-04 Owner：正文里的标签（#codex 那排）外面不要框，只留文字（颜色照旧）。\n   那圈灰框是插件 styles.css 里设置页「要 key / 必需」小标签的 .lb-tag 漏到笔记里来了（插件那边也已收窄到设置页）。 */\n.xhs-note .lb-tags .lb-tag {\n  display: inline;\n  margin: 0;\n  padding: 0;\n  border: 0;\n  border-radius: 0;\n  box-shadow: none;\n  background: transparent;\n  font-size: 0.92em;\n  line-height: 1.65;\n  color: var(--link-color);\n}\n\n/* 10-04 Owner：正文视频的控制条（播放 / 进度 / 音量 / 全屏）和下面那行倍速「1×」平时藏着，鼠标放到视频上才出现；\n   控制条的显隐由插件 media-nav.js 切 video 的 controls 属性（键盘 Tab 到视频上也会出现），这里只管倍速那一行：用透明度，不占位变化 */\n.xhs-note .lb-media:has(video) .lb-media-tools { opacity: 0; transition: opacity .15s; }\n.xhs-note .lb-media:has(video):hover .lb-media-tools,\n.xhs-note .lb-media:has(video):focus-within .lb-media-tools { opacity: 1; }\n@media (hover: none) { .xhs-note .lb-media:has(video) .lb-media-tools { opacity: 1; } }\n\n/* ── 批次 D · L3 笔记页（10-08）：只在末尾追加，已有规则一条不改；插件把同一份（note.css）注入 head ── */\n/* N8 / N14：「现在抓全部评论」入口——只在桌面插件开着时显示（note-actions 给 body 加 lb-actions-on），手机上 / 插件没开时不露点了没反应的字 */\n.xhs-note .lb-act { display: none; }\nbody.lb-actions-on .xhs-note .lb-act { display: inline; margin-left: 8px; color: var(--text-muted); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; font-size: .95em; }\nbody.lb-actions-on .xhs-note .lb-act:hover { color: var(--interactive-accent); }\n/* N9：正文标签（原帖话题）点了回目录按 #标签 筛：悬停下划线，颜色不变、不加框 */\nbody.lb-actions-on .xhs-note .lb-tags .lb-tag { cursor: pointer; }\nbody.lb-actions-on .xhs-note .lb-tags .lb-tag:hover { text-decoration: underline; text-underline-offset: 2px; }\n/* N17：Dataview（或它的 JS 查询）没开时不露批注 bootstrap 的源码，由页顶提示条说明原因 */\n.xhs-note pre.language-dataviewjs, .xhs-note pre:has(> code.language-dataviewjs) { display: none; }\n/* 1102：插件没开时 ```lb-page 批注块同样不露源码 */\n.xhs-note pre.language-lb-page, .xhs-note pre:has(> code.language-lb-page) { display: none; }\n/* N15：钉住时视频的倍速 / 循环行浮在视频左上角（仍只在悬停时出现），让出位置给批注框；视频本身不缩 */\n.xhs-note .lb-media-locked .lb-media:has(video) .lb-media-tools { position: absolute; left: 8px; top: 8px; z-index: 6; margin: 0; gap: 4px; padding: 0 6px; border-radius: 999px; background: rgb(0 0 0 / .45); }\n.xhs-note .lb-media-locked .lb-media:has(video) .lb-media-tools button { color: #fff; }\n/* F6：循环 / 连播和倍速同字号（不被上面 button:first-child / :last-child 的 18px 放大） */\n.xhs-note .lb-media-tools .lb-video-loop, .xhs-note .lb-media-tools .lb-video-playlist { font-size: 13px !important; }\n.xhs-note .lb-media-tools .lb-video-loop[aria-pressed="true"] { color: var(--text-normal); font-weight: 600; }\n/* 1101 作者「这个怎么跑下面去了，应该在视频左上角，播放时隐藏」：没钉住也一样——倍速 / 循环 / 全屏 / 连播浮在视频左上角（悬停才出）；\n   播放中收起，鼠标在画面上动才露 2 秒（media-nav 挂 .lb-playing / .lb-tools-awake；10-31 那条只写进了 note.css 副本，同步时丢了） */\n.xhs-note .lb-media:has(video) .lb-media-tools { position: absolute; left: 8px; top: 8px; z-index: 6; margin: 0; gap: 4px; padding: 0 6px; border-radius: 999px; background: rgb(0 0 0 / .45); }\n.xhs-note .lb-media:has(video) .lb-media-tools button { color: #fff; }\n.xhs-note .lb-media:has(video) .lb-media-tools .lb-video-loop[aria-pressed="true"], .xhs-note .lb-media:has(video) .lb-media-tools .lb-video-full[aria-pressed="true"] { color: #fff; }\n.xhs-note .lb-media.lb-playing:not(.lb-tools-awake) .lb-media-tools { opacity: 0 !important; pointer-events: none; }\n/* N10：划重点先乐观包上的那层（写上之前淡一点；没写上会退回） */\n.xhs-note mark.lb-mark-pending { opacity: .6; }\n/* N6：评论图预写的 width/height 只做占位（防跳），高度仍按比例由宽度算，不让 height 属性变成真高度 */\n.xhs-note .lb-comment-image { height: auto; }\n\n/* ── 1011 作者：打开一篇先露出原始 Markdown（属性块 + 带 link_brain 的 JSON、蓝色「Lb topbar」框、<!-- link-brain:content:start -->）再变正常页 ──\n   插件已让归档笔记直接以阅读视图打开（main.js previewOpenState）；这里是不靠 cssclasses 的第二道：cssclasses 要等 Obsidian\n   解析完这篇的属性才挂到视图上，早一两帧视图上还没有 .xhs-note，上面那些 .xhs-note 规则全不生效。只用归档笔记独有的东西认：\n   ①属性里有 link_brain 的属性块直接不显示；②顶栏 callout（lb-topbar 是我们自己的类型）不靠 .xhs-note 也去框、去标题；\n   ③视图里有带 data-lb-item 的 .lb-note、却还没挂上 .xhs-note 时整页先不露（visibility，占位不变），.xhs-note 一到立刻显示；\n      最多遮 1.2 秒（动画放行），哪怕 cssclasses 被删了也不会一直空白。 */\n.metadata-container:has(.metadata-property[data-property-key="link_brain"]) { display: none !important; }\n.callout[data-callout="lb-topbar"] { margin: 2px 0 16px; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; mix-blend-mode: normal; font-size: 0.86em; }\n.callout[data-callout="lb-topbar"] .callout-title { display: none; }\n.callout[data-callout="lb-topbar"] .callout-content { padding: 0; }\n.callout[data-callout="lb-topbar"] p { margin: 0; }\n.callout[data-callout="lb-topbar"] a, .callout[data-callout="lb-topbar"] a.internal-link { color: var(--text-muted); text-decoration: none; }\n@keyframes lb-unveil { from { visibility: hidden; } to { visibility: visible; } }\n.markdown-preview-view:not(.xhs-note):has(> .markdown-preview-sizer > div > .lb-note[data-lb-item]) > .markdown-preview-sizer,\n.markdown-source-view:not(.xhs-note):has(.lb-note[data-lb-item]) .cm-sizer { animation: lb-unveil 0.01s linear 1.2s both; }\n\n/* 1023：图上角标「n / N」+ 图钉太重（深灰胶囊 + 白圆），改成同一套浅色半透明小胶囊，高度对齐、字号 12px 和正文辅助字一致 */\n.xhs-note .lb-counter{top:10px;right:44px;height:26px;padding:0 10px;display:flex;align-items:center;box-sizing:border-box;font-size:12px;font-variant-numeric:tabular-nums;letter-spacing:.02em;color:rgb(0 0 0 / .72);background:rgb(255 255 255 / .72);backdrop-filter:blur(6px);box-shadow:none;}\n.xhs-note .lb-media-pin{top:10px;right:10px;width:26px;height:26px;padding:5px;background:rgb(255 255 255 / .72);backdrop-filter:blur(6px);box-shadow:none;color:rgb(0 0 0 / .55);}\n.xhs-note .lb-media-pin svg{width:16px;height:16px;}\n.xhs-note .lb-media-pin[aria-pressed=true]{color:rgb(0 0 0 / .85);}\n.theme-dark .xhs-note .lb-counter,.theme-dark .xhs-note .lb-media-pin{background:rgb(0 0 0 / .42);color:rgb(255 255 255 / .85);}\n\n/* 1026 作者「你看它不是全屏」：视频「全屏」= 整块（画面 + 倍速 / 循环 / 连播那一行）铺满屏幕（media-nav fullscreen；不支持时 .lb-fs-fallback 铺满窗口） */\n.xhs-note .lb-media.is-lb-fullscreen { background: #000; display: flex; flex-direction: column; justify-content: center; width: 100vw; height: 100vh; max-width: none; margin: 0; padding: 0; border-radius: 0; }\n.xhs-note .lb-media.is-lb-fullscreen .lb-carousel { flex: 1 1 auto; min-height: 0; height: auto !important; max-height: none !important; }\n.xhs-note .lb-media.is-lb-fullscreen .lb-slide { height: 100% !important; max-height: none !important; display: flex; align-items: center; justify-content: center; background: #000; }\n.xhs-note .lb-media.is-lb-fullscreen .lb-slide video, .xhs-note .lb-media.is-lb-fullscreen .lb-slide img { width: 100% !important; height: 100% !important; max-width: none !important; max-height: none !important; object-fit: contain; border-radius: 0; }\n.xhs-note .lb-media.is-lb-fullscreen .lb-media-tools { position: static !important; opacity: 1 !important; margin: 0; padding: 6px 0; border-radius: 0; background: rgb(0 0 0 / .6); }\n.xhs-note .lb-media.is-lb-fullscreen .lb-media-tools button { color: #fff; }\n.xhs-note .lb-media.is-lb-fullscreen .lb-media-pin { display: none; }\n.xhs-note .lb-media-tools .lb-video-full { font-size: 13px !important; }\n.xhs-note .lb-media-tools .lb-video-full[aria-pressed="true"] { color: var(--text-normal); font-weight: 600; }\n.lb-fs-fallback { position: fixed !important; inset: 0 !important; z-index: var(--layer-modal, 50) !important; width: 100vw !important; height: 100vh !important; max-width: none !important; max-height: none !important; margin: 0 !important; }\n';
   }
 });
 
@@ -4450,6 +4452,8 @@ var require_note_tools = __commonJS({
       }
       let partsCache = null;
       async function catalogItems() {
+        const live = plugin.catalogCache && plugin.catalogCache.data && Array.isArray(plugin.catalogCache.data.items) ? plugin.catalogCache.data.items : null;
+        if (live) return live;
         if (partsCache && Date.now() - partsCache.at < 3e4) return partsCache.items;
         const rel = plugin.lbPath ? plugin.lbPath("_archive/catalog-data.json") : "_archive/catalog-data.json";
         const items = (JSON.parse(await app().vault.adapter.read(rel)) || {}).items || [];
@@ -5695,10 +5699,13 @@ var require_schedule_ui = __commonJS({
           clearTimeout(timer);
           timer = null;
           if (now) saveNow();
-          else timer = setTimeout(() => {
-            timer = null;
-            saveNow();
-          }, delay);
+          else {
+            timer = setTimeout(() => {
+              timer = null;
+              saveNow();
+            }, delay);
+            timer?.unref?.();
+          }
         };
         function paint() {
           list.empty();
@@ -6377,20 +6384,28 @@ var require_onboarding_ui = __commonJS({
           const skipGuide = () => {
             plugin.settings.onboarding = { ...plugin.settings.onboarding || {}, guideDone: true };
           };
-          if (b.mode === "missing") {
+          const needBackend = () => {
+            const cur = plugin.currentBackend();
+            return !!(cur && (cur.mode === "missing" || cur.mode === "repo" && !cur.exe));
+          };
+          if (needBackend()) {
             skipGuide();
             Promise.resolve(plugin.saveSettings()).catch((e) => console.error("[lb] 引导状态没存上", e));
+            const gotP = installBackend({ quiet: true });
             try {
               plugin.openSetupPage?.();
             } catch (e) {
               console.error("[lb] 设置页没打开", e);
             }
-            plugin.notify("Link Brain 正在自动安装（后端、认字、读取组件，几百 MB）：进度在设置页「懒人安装」，上面的选项随时能改。", {
-              ms: 12e3,
-              actions: [{ label: "看进度", run: () => plugin.openSetupPage?.() }]
-            });
-            const got = await installBackend({ quiet: true });
-            if (!got || !got.ok || plugin.currentBackend().mode === "missing") {
+            const onTab = !!(plugin.app?.setting?.activeTab && plugin.app.setting.activeTab === plugin.settingTab);
+            if (!onTab) {
+              plugin.notify("Link Brain 正在自动安装（后端、认字、读取组件，几百 MB）：进度在设置页「懒人安装」，上面的选项随时能改。", {
+                ms: 12e3,
+                actions: [{ label: "看进度", run: () => plugin.openSetupPage?.() }]
+              });
+            }
+            const got = await gotP;
+            if (!got || !got.ok || needBackend()) {
               try {
                 plugin.homeUI().state().startupPending = true;
               } catch {
@@ -6422,13 +6437,14 @@ var require_onboarding_ui = __commonJS({
         renderSetupHints(c) {
           const shown = [];
           const b = plugin.currentBackend();
-          if (b.mode === "missing" && !plugin.backendInstalling?.()) {
+          if ((b.mode === "missing" || b.mode === "repo" && !b.exe) && !plugin.backendInstalling?.()) {
             const box = hintBox(c, plugin.backendMissingText(), [["一键装好", () => installBackend()], ["复制安装命令", () => copy(BACKEND_INSTALL2)]], "is-backend");
             shown.push("backend");
             const h = plugin.homeUI?.();
             if (h && typeof h.onRepaint === "function") {
               const off = h.onRepaint(() => {
-                if (plugin.backendInstalling?.() || plugin.currentBackend().mode !== "missing") {
+                const cur = plugin.currentBackend();
+                if (plugin.backendInstalling?.() || !(cur.mode === "missing" || cur.mode === "repo" && !cur.exe)) {
                   box.remove?.();
                   off();
                 }
@@ -6551,7 +6567,7 @@ var require_settings_v6 = __commonJS({
       }
       function onSettings(tab, refresh) {
         const ws = plugin.app && plugin.app.workspace;
-        if (!ws || typeof ws.on !== "function") return;
+        if (!ws || typeof ws.on !== "function") return null;
         const ref = ws.on("link-brain:settings", () => {
           try {
             refresh();
@@ -6559,12 +6575,14 @@ var require_settings_v6 = __commonJS({
             console.error("[lb] 设置项没跟着刷新", e);
           }
         });
-        if (tab && tab.stops) tab.stops.push(() => {
+        const stop = () => {
           try {
             ws.offref(ref);
           } catch {
           }
-        });
+        };
+        if (tab && tab.stops) tab.stops.push(stop);
+        return stop;
       }
       const liveSelect = (tab, dd, get) => {
         if (dd) onSettings(tab, () => {
@@ -7156,12 +7174,36 @@ var require_settings_v6 = __commonJS({
           if (now) paintLogin(biliStatus);
           else loadStatus();
         };
-        if (typeof plugin.onTask === "function") tab.stops.push(plugin.onTask(onBiliTask));
-        const loadStatus = async () => {
+        let statusAlive = true;
+        const offBiliTask = typeof plugin.onTask === "function" ? plugin.onTask(onBiliTask) : null;
+        if (tab.stops) tab.stops.push(() => {
+          statusAlive = false;
+          if (offBiliTask) offBiliTask();
+        });
+        const loadStatus = async (force = false) => {
+          if (force) delete cache.biliStatus;
+          if (plugin.backendInstalling?.()) {
+            paintLogin(biliStatus);
+            const h = home();
+            if (h && typeof h.onRepaint === "function") {
+              const off = h.onRepaint(() => {
+                if (!plugin.backendInstalling?.()) {
+                  off();
+                  if (statusAlive) loadStatus(true);
+                }
+              });
+              if (tab.stops) tab.stops.push(off);
+            }
+            return;
+          }
           try {
-            const r = await plugin.runPy(["-m", "link_brain", "bilibili", "status", "--json"], { label: "B 站登录状态", timeoutMs: 6e4, okCodes: [0, 1, 5] });
-            paintLogin(r.json);
+            const j = await cached("biliStatus", 3e4, async () => {
+              const r = await plugin.runPy(["-m", "link_brain", "bilibili", "status", "--json"], { label: "B 站登录状态", timeoutMs: 6e4, okCodes: [0, 1, 5] });
+              return r.json;
+            });
+            if (statusAlive) paintLogin(j);
           } catch (e) {
+            if (!statusAlive) return;
             paintLogin(null);
             guide.setText("暂时读不到登录状态：" + errText(e));
             const h = home();
@@ -7169,7 +7211,7 @@ var require_settings_v6 = __commonJS({
               const off = h.onRepaint(() => {
                 if (!plugin.firstRunBusy()) {
                   off();
-                  loadStatus();
+                  if (statusAlive) loadStatus(true);
                 }
               });
               tab.stops.push(off);
@@ -7191,7 +7233,7 @@ var require_settings_v6 = __commonJS({
             });
           } finally {
             done();
-            await loadStatus();
+            await loadStatus(true);
           }
         };
         const logout = async () => {
@@ -7202,12 +7244,12 @@ var require_settings_v6 = __commonJS({
           } catch (e) {
             plugin.notify("没退出：" + errText(e), { kind: "error" });
           } finally {
-            await loadStatus();
+            await loadStatus(true);
           }
         };
         const openMenu = (evt) => plugin.showMenu && plugin.showMenu([
           { title: "重新扫码登录", icon: "qr-code", onClick: () => login(null, "tv") },
-          { title: "检查登录状态", icon: "refresh-cw", onClick: () => loadStatus() },
+          { title: "检查登录状态", icon: "refresh-cw", onClick: () => loadStatus(true) },
           { title: "退出登录", icon: "log-out", danger: true, onClick: () => logout() }
         ], evt);
         loadStatus();
@@ -7319,6 +7361,11 @@ var require_settings_v6 = __commonJS({
           const tools = fsec.createDiv({ cls: "lb-bili-pick-tools" });
           const toggles = [];
           const setAll = (on) => {
+            for (const f of folders) {
+              const id = String(f.id);
+              if (on) skip.delete(id);
+              else skip.add(id);
+            }
             for (const t of toggles) t.setValue(on);
           };
           tools.createEl("button", { cls: "lb-link", text: "全开" }).onclick = () => setAll(true);
@@ -7399,7 +7446,7 @@ var require_settings_v6 = __commonJS({
         const ready = load();
         return { modal, ready, save, skip };
       }
-      function biliSync(card, tab) {
+      function biliSync(card, tab, { deferLoad = false } = {}) {
         const opts = card.createDiv({ cls: "lb-bili-opts", attr: { "data-section": "bili-options" } });
         const o = biliOpts();
         liveSelect(tab, select(row(opts, tab, "画质"), BILI_QUALITY, () => biliOpts().quality, (v) => saveBili("quality", v), { label: "B 站画质" }), () => biliOpts().quality);
@@ -7437,6 +7484,7 @@ var require_settings_v6 = __commonJS({
           pickNote.setText((d ? `超过 ${fmtDur(d)}、` : "") + "分 P 超过 5 个的视频先只记链接，在「挑要下的视频」里选中点「下载」就会下。" + (n ? `现在跳过 ${n} 个收藏夹。` : "现在全部收藏夹和稍后再看都同步。"));
         };
         paintPick();
+        const offPickSet = onSettings(null, paintPick);
         pickBtn.onclick = () => biliPicker({
           onSaved: () => {
             paintPick();
@@ -7469,11 +7517,20 @@ var require_settings_v6 = __commonJS({
           last.empty();
           last.createDiv({ cls: "lb-bili-last-main", text });
         };
+        let lastLoaded = false, lastAlive = true;
+        const waitBackend = async () => {
+          for (let i = 0; i < 240 && plugin.backendInstalling?.() && lastAlive; i++) await new Promise((r) => setTimeout(r, 1e3));
+        };
         const loadLast = async () => {
+          lastLoaded = true;
+          if (!last.childElementCount) paintLive("上次：读取中…");
+          await waitBackend();
+          if (!lastAlive) return;
           try {
             const r = await plugin.runPy(["-m", "link_brain", "bilibili", "last", "--json"], { label: "B 站上次同步", timeoutMs: 6e4 });
-            paintLast(r.json);
+            if (lastAlive) paintLast(r.json);
           } catch (e) {
+            if (!lastAlive) return;
             last.empty();
             plugin.failBox ? plugin.failBox(last, "上次同步", e, loadLast) : null;
           }
@@ -7547,9 +7604,16 @@ var require_settings_v6 = __commonJS({
           }
         };
         const off = plugin.onTask ? plugin.onTask(paintRunning) : null;
-        if (off) (tab.stops || (tab.stops = [])).push(off);
+        (tab.stops || (tab.stops = [])).push(() => {
+          lastAlive = false;
+          if (off) off();
+          if (offPickSet) offPickSet();
+        });
         paintRunning();
-        loadLast();
+        if (!deferLoad) loadLast();
+        return { ensureLast: () => {
+          if (!lastLoaded) loadLast();
+        } };
       }
       function syncTimeEditor(body, tab) {
         const wrap = body.createDiv({ cls: "lb-sync-time", attr: { "data-section": SYNC_TIME } });
@@ -7613,7 +7677,7 @@ var require_settings_v6 = __commonJS({
         tab.fieldCommentFloors(body);
         return ed;
       }
-      function platPanes(g) {
+      function platPanes(g, onPick = null) {
         const sw = g.createDiv({ cls: "lb-plat-switch", attr: { role: "tablist", "data-section": "sync-switch" } });
         const paneX = g.createDiv({ cls: "lb-plat-pane", attr: { "data-platform": "xhs" } });
         const paneB = g.createDiv({ cls: "lb-plat-pane", attr: { "data-platform": "bilibili" } });
@@ -7632,6 +7696,12 @@ var require_settings_v6 = __commonJS({
             x.t.setAttribute("aria-selected", String(on));
             x.pane.hidden = !on;
           }
+          if (onPick) {
+            try {
+              onPick(id);
+            } catch {
+            }
+          }
         };
         pick("xhs");
         for (const x of tabs) x.pane.lbShow = () => pick(x.id);
@@ -7639,12 +7709,17 @@ var require_settings_v6 = __commonJS({
       }
       function groupSync(g, tab) {
         const s = S(), so = s.sync;
-        const { paneX, paneB } = platPanes(g);
+        let biliApi = null;
+        const { paneX, paneB } = platPanes(g, (id) => {
+          if (id === "bilibili" && biliApi) biliApi.ensureLast();
+        });
         sub(paneX, "同步");
         safe(tab, paneX, "收藏同步", () => tab.stops.push(plugin.renderSyncRow(paneX, { compact: true })));
         syncRows(paneX, tab);
         const bili = paneB.createDiv({ cls: "lb-bili lb-bili-sync", attr: { "data-section": "sync-bili" } });
-        safe(tab, bili, "B 站同步", () => biliSync(bili, tab));
+        safe(tab, bili, "B 站同步", () => {
+          biliApi = biliSync(bili, tab, { deferLoad: true });
+        });
         more(paneX, tab, "sync-more", (b) => {
           tab.fieldCollectionFolder(b);
           tab.toggleRow(b, "登录后马上同步", "", () => so.autoAfterLogin, (v) => {
@@ -8020,6 +8095,9 @@ var require_settings_v6 = __commonJS({
           if (alive) repaint();
         }).catch(() => {
         });
+        onSettings(tab, () => {
+          if (alive) repaint();
+        });
         if (h && typeof h.onRepaint === "function") {
           const off = h.onRepaint(() => {
             if (alive) repaint();
@@ -8362,7 +8440,15 @@ var require_settings_v6 = __commonJS({
             plugin.app.workspace?.trigger?.("link-brain:models-changed");
           };
         };
-        tab.loadAiTable().then((t) => paint(t), (e) => paint(null, e));
+        let cliAlive = true;
+        if (tab.stops) tab.stops.push(() => {
+          cliAlive = false;
+        });
+        whenIdle().then(() => cliAlive ? tab.loadAiTable() : null).then((t) => {
+          if (cliAlive) paint(t);
+        }, (e) => {
+          if (cliAlive) paint(null, e);
+        });
       }
       function appRows(body, tab, { guide = false, onState = null } = {}) {
         const list = body.createDiv({ cls: "lb-apps", attr: { "data-section": "mcp-apps" } });
@@ -10433,7 +10519,8 @@ ${String(r.all || r.err || "").trim()}`);
       }
       const backendMissing = () => {
         try {
-          return plugin.currentBackend?.().mode === "missing";
+          const b = plugin.currentBackend?.();
+          return !!(b && (b.mode === "missing" || b.mode === "repo" && !b.exe));
         } catch {
           return false;
         }
@@ -10471,15 +10558,19 @@ ${String(r.all || r.err || "").trim()}`);
         if (!(Array.isArray(ps.catalogCats) && ps.catalogCats.length) && !ps.catalogCatsPreset) ps.catalogCatsPreset = "none";
         if (!Array.isArray(s.selected)) s.selected = [...LIGHT];
         await save();
+        const alreadyOnTab = !!(plugin.app?.setting?.activeTab && plugin.app.setting.activeTab === plugin.settingTab);
         try {
-          if (!(plugin.app?.setting?.activeTab && plugin.app.setting.activeTab === plugin.settingTab)) plugin.openSetupPage?.();
+          if (!alreadyOnTab) plugin.openSetupPage?.();
         } catch (e) {
           console.error("[lb] 设置页没打开", e);
         }
-        plugin.notify("Link Brain 正在自动安装并同步：进度在设置页「懒人安装」，上面的选项随时能改。", {
-          ms: 12e3,
-          actions: [{ label: "看进度", run: () => plugin.openSetupPage?.() }]
-        });
+        const nowOnTab = !!(plugin.app?.setting?.activeTab && plugin.app.setting.activeTab === plugin.settingTab);
+        if (!nowOnTab) {
+          plugin.notify("Link Brain 正在自动安装并同步：进度在设置页「懒人安装」，上面的选项随时能改。", {
+            ms: 12e3,
+            actions: [{ label: "看进度", run: () => plugin.openSetupPage?.() }]
+          });
+        }
         runAll().catch((e) => console.error("[lb] 首次自动跑没跑完", e));
         return "started";
       }
@@ -10648,7 +10739,7 @@ ${String(r.all || r.err || "").trim()}`);
           const busy = !!(run && run.state === "running");
           const br = st.backendRun, installing = !!(br && br.state === "running");
           const missing = backendMissing();
-          if (busy && run.resumed) acts.createEl("span", { cls: "setting-item-description", text: "上次关 Obsidian 前启动的安装还在后台跑，这里停不了；进度照文件续画" });
+          if (busy && run.resumed) acts.createEl("span", { cls: "setting-item-description", text: "上次关 Obsidian 前启动的安装还在后台跑，进度照文件续画" });
           else if (busy) acts.createEl("button", { cls: "lb-run-stop", text: "停止（做了的都留着）" }).onclick = () => stopRun();
           else if (missing || installing) {
             const go = acts.createEl("button", { cls: "lb-run-go lb-run-install mod-cta", text: installing ? "正在装后端…" : "一键装好" });
@@ -10658,13 +10749,22 @@ ${String(r.all || r.err || "").trim()}`);
           } else {
             const again = !!(run && run.result && run.result.interrupted);
             const go = acts.createEl("button", { cls: "lb-run-go mod-cta", text: again ? "再跑一次" : "一键装好 / 跑完" });
-            const why = plugin.running ? plugin.busyText() : st.planError ? "读不到这台电脑装了什么：上面「这台电脑」那一行点重试" : !st.plan ? "正在看这台电脑装了什么…" : "";
+            const why = plugin.running ? plugin.busyText() : st.planError ? "读不到这台电脑装了什么（电脑正忙或刚装完）" : !st.plan ? "正在看这台电脑装了什么…" : "";
             go.disabled = !!why;
             go.onclick = () => runAll();
             acts.createEl("span", {
               cls: "setting-item-description" + (why ? " lb-why" : ""),
               text: why || (brief ? "装好上面勾的，再把同步、认字、整理目录一口气跑完。" : "装好打开的功能，再把同步小红书收藏、认图片里的字、概要、整理目录一口气跑完（没开 AI 就只跑免费的部分）。B 站视频占地方，不在这里下：到「收藏与同步 → B 站」手动同步。")
             });
+            if (st.planError && !plugin.running) {
+              const retryBtn = acts.createEl("button", { cls: "lb-link", text: "重试" });
+              retryBtn.onclick = () => {
+                st.planError = null;
+                repaint();
+                loadPlan(true).catch(() => {
+                });
+              };
+            }
           }
           if (br && (installing || br.result && !run)) {
             const steps = runBox.createDiv({ cls: "lb-run-steps lb-backend-steps" });
@@ -13565,8 +13665,12 @@ var LinkBrainActions = class extends Plugin {
         console.error(`[lb] ${file} 没加载上`, e);
       }
     }
+    this.addCommand({ id: "open-onboarding", name: "打开设置", callback: () => this.openSetupPage("overview") });
+    this.settingTab = new LinkBrainSettingTab(this.app, this);
+    this.addSettingTab(this.settingTab);
     if (this.app.workspace?.onLayoutReady) this.app.workspace.onLayoutReady(() => {
-      this.onboardTimer = setTimeout(() => this.startupChecks().catch((e) => console.error("[lb] 启动检查没做完", e)), 1500);
+      const inSettings = !!(this.app.setting && this.app.setting.activeTab);
+      this.onboardTimer = setTimeout(() => this.startupChecks().catch((e) => console.error("[lb] 启动检查没做完", e)), inSettings ? 80 : 1500);
     });
     const firstRunBusy = () => this.firstRunBusy();
     if (this.app.workspace?.onLayoutReady) this.app.workspace.onLayoutReady(() => {
@@ -13580,9 +13684,6 @@ var LinkBrainActions = class extends Plugin {
         });
       }, 2e4);
     });
-    this.addCommand({ id: "open-onboarding", name: "打开设置", callback: () => this.openSetupPage("overview") });
-    this.settingTab = new LinkBrainSettingTab(this.app, this);
-    this.addSettingTab(this.settingTab);
     this.addCommand({ id: "search-collections", name: "搜索收藏", callback: async () => {
       this.focusCatalogSearch = true;
       await this.openLibraryPage("catalog");
@@ -13726,9 +13827,10 @@ var LinkBrainActions = class extends Plugin {
   watchSettingsFile() {
     try {
       const fs2 = require("fs");
-      const file = path.join(this.app.vault.adapter.getBasePath(), this.manifest.dir, "data.json");
+      const dir = path.join(this.app.vault.adapter.getBasePath(), this.manifest.dir);
       let timer = null;
-      const w = fs2.watch(file, { persistent: false }, () => {
+      const w = fs2.watch(dir, { persistent: false }, (_ev, name) => {
+        if (name && name !== "data.json") return;
         if (Date.now() - (this._selfWriteAt || 0) < 1500) return;
         clearTimeout(timer);
         timer = setTimeout(() => this.onExternalSettingsChange(), 400);
@@ -13876,6 +13978,22 @@ var LinkBrainActions = class extends Plugin {
     return json;
   }
   async getSyncSchedule() {
+    if (this.backendInstalling?.()) {
+      const h = this.homeUI?.();
+      if (h && typeof h.onRepaint === "function" && !this._schedWaitBackend) {
+        this._schedWaitBackend = h.onRepaint(() => {
+          if (!this.backendInstalling?.()) {
+            try {
+              this._schedWaitBackend();
+            } catch {
+            }
+            this._schedWaitBackend = null;
+            this.scheduleCache = null;
+          }
+        });
+      }
+      return { task: null, freq: "none", enabled: false, installable: true };
+    }
     if (this.scheduleCache && Date.now() - this.scheduleCache.at < 6e4) return this.scheduleCache.cur;
     if (this.schedulePending) return this.schedulePending;
     this.schedulePending = this.loadSyncSchedule();
@@ -14014,7 +14132,7 @@ var LinkBrainActions = class extends Plugin {
     this.repoRoot = this.backend.mode === "repo" ? this.backend.cwd : null;
     return this.backend;
   }
-  // lwa 仓根在本库里的相对前缀：独立开 lwa vault 时是 ''，挂进 LER Vault 时是 '知识库【小红书】'。
+  // lwa 仓根在本库里的相对前缀：独立打开收藏库时是 ''，作为子文件夹放进大库时是子目录名。
   async findArchiveRoot() {
     const a = this.app.vault.adapter;
     try {
@@ -14041,13 +14159,13 @@ var LinkBrainActions = class extends Plugin {
     new (this.libraryUI()).CategoriesModal(this, cats, selected, refresh).open();
   }
   // 所有 Python 子进程都从这里起（统一 cwd / env / windowsHide）；一次性调用走下面的 spawnPy，常驻问答 worker 直接用它。
-  // 第 5 批 B2：仓库模式 = python -m link_brain（cwd 仓根，作者本机现状）；否则 = 后端命令 + 子命令；都带 LINK_BRAIN_VAULT。
+  // 第 5 批 B2：仓库模式 = python -m link_brain（cwd 仓根）；否则 = 后端命令 + 子命令；都带 LINK_BRAIN_VAULT。
   // 后端命令找不到：抛 ENOENT 风格的错（spawnPy 接成 code=-1，runPy 给装法）。
   currentBackend() {
     if (this.backend) return this.backend;
     if (this.repoRoot) {
-      const exe = pickPython({ root: this.repoRoot, configured: this.settings?.pythonPath });
-      return { mode: "repo", exe, prefix: [], cwd: this.repoRoot, command: pyCommand(exe || PY) };
+      const exe = pickPython({ root: this.repoRoot, configured: this.settings?.pythonPath }) || PY;
+      return { mode: "repo", exe, prefix: [], cwd: this.repoRoot, command: pyCommand(exe) };
     }
     return { mode: "repo", exe: PY, prefix: [], cwd: void 0, command: `${PY} -m link_brain` };
   }
@@ -14083,10 +14201,23 @@ var LinkBrainActions = class extends Plugin {
     }
     return new Promise((resolve) => {
       let child, done = false, out = "", err = "", all = "", timedOut = false, timer = null;
+      const queued = !exclusive && !onChild && !onLine && !raw && input == null && (!timeoutMs || timeoutMs <= 65e3);
+      let slotHeld = false;
+      const releaseSlot = () => {
+        if (!slotHeld) return;
+        slotHeld = false;
+        this._pyActive = Math.max(0, (this._pyActive || 1) - 1);
+        const next = this._pyQueue && this._pyQueue.shift();
+        if (next) {
+          this._pyActive = (this._pyActive || 0) + 1;
+          next();
+        }
+      };
       const finish = (code, spawnError) => {
         if (done) return;
         done = true;
         if (timer) clearTimeout(timer);
+        releaseSlot();
         if (exclusive && this.runningChild === child) {
           this.running = null;
           this.runningChild = null;
@@ -14097,90 +14228,99 @@ var LinkBrainActions = class extends Plugin {
         }
         resolve({ code: timedOut ? -2 : code, json: parseLastJson(out), out, err: spawnError != null ? spawnError : err, all, timedOut });
       };
-      try {
-        child = raw ? spawn(raw.exe, raw.args, { cwd: raw.cwd, env: this.pyEnv(env), windowsHide: true, detached: !!exclusive }) : this.pyChild(args, { env, detached: !!exclusive });
-        if (exclusive) {
-          try {
-            child.unref?.();
-          } catch {
-          }
-        }
-      } catch (e) {
-        if (exclusive) this.running = null;
-        finish(-1, e.message);
-        return;
-      }
-      if (exclusive) this.runningChild = child;
-      if (onChild) {
+      const start = () => {
+        if (queued) slotHeld = true;
         try {
-          onChild(child);
-        } catch (e) {
-          console.error("[lb] onChild", e);
-        }
-      }
-      if (timeoutMs) timer = setTimeout(async () => {
-        timedOut = true;
-        try {
-          await this.killTree(child.pid);
-        } catch {
-        }
-        if (!done) setTimeout(() => {
-          if (!done) {
+          child = raw ? spawn(raw.exe, raw.args, { cwd: raw.cwd, env: this.pyEnv(env), windowsHide: true, detached: !!exclusive }) : this.pyChild(args, { env, detached: !!exclusive });
+          if (exclusive) {
             try {
-              child.kill();
+              child.unref?.();
             } catch {
             }
           }
-        }, 3e3);
-      }, timeoutMs);
-      let lineBuf = "";
-      child.stdout.on("data", (d) => {
-        const s = d.toString();
-        out += s;
-        all += s;
-        if (exclusive) {
-          const progress = parseLastJson(s);
-          if (progress?.done != null && progress?.total != null && !progress.stage) {
-            this.runningProgress = `${progress.done}/${progress.total} 篇`;
-            this.taskChanged();
+        } catch (e) {
+          if (exclusive) this.running = null;
+          finish(-1, e.message);
+          return;
+        }
+        if (exclusive) this.runningChild = child;
+        if (onChild) {
+          try {
+            onChild(child);
+          } catch (e) {
+            console.error("[lb] onChild", e);
           }
         }
-        if (!onLine) return;
-        lineBuf += s;
-        for (let i; (i = lineBuf.indexOf("\n")) >= 0; ) {
-          const line = lineBuf.slice(0, i).trim();
-          lineBuf = lineBuf.slice(i + 1);
-          if (line) {
+        if (timeoutMs) timer = setTimeout(async () => {
+          timedOut = true;
+          try {
+            await this.killTree(child.pid);
+          } catch {
+          }
+          if (!done) setTimeout(() => {
+            if (!done) {
+              try {
+                child.kill();
+              } catch {
+              }
+            }
+          }, 3e3);
+        }, timeoutMs);
+        let lineBuf = "";
+        child.stdout.on("data", (d) => {
+          const s = d.toString();
+          out += s;
+          all += s;
+          if (exclusive) {
+            const progress = parseLastJson(s);
+            if (progress?.done != null && progress?.total != null && !progress.stage) {
+              this.runningProgress = `${progress.done}/${progress.total} 篇`;
+              this.taskChanged();
+            }
+          }
+          if (!onLine) return;
+          lineBuf += s;
+          for (let i; (i = lineBuf.indexOf("\n")) >= 0; ) {
+            const line = lineBuf.slice(0, i).trim();
+            lineBuf = lineBuf.slice(i + 1);
+            if (line) {
+              try {
+                onLine(line);
+              } catch (e) {
+                console.error("[lb] onLine", e);
+              }
+            }
+          }
+        });
+        child.stderr.on("data", (d) => {
+          const s = d.toString();
+          err += s;
+          all += s;
+        });
+        child.on("close", (code) => {
+          if (onLine && lineBuf.trim()) {
             try {
-              onLine(line);
+              onLine(lineBuf.trim());
             } catch (e) {
               console.error("[lb] onLine", e);
             }
+            lineBuf = "";
           }
-        }
-      });
-      child.stderr.on("data", (d) => {
-        const s = d.toString();
-        err += s;
-        all += s;
-      });
-      child.on("close", (code) => {
-        if (onLine && lineBuf.trim()) {
-          try {
-            onLine(lineBuf.trim());
-          } catch (e) {
-            console.error("[lb] onLine", e);
-          }
-          lineBuf = "";
-        }
-        finish(code);
-      });
-      child.on("error", (e) => finish(-1, e.message));
-      if (input != null) {
-        child.stdin.on?.("error", () => {
+          finish(code);
         });
-        child.stdin.write(input);
-        child.stdin.end();
+        child.on("error", (e) => finish(-1, e.message));
+        if (input != null) {
+          child.stdin.on?.("error", () => {
+          });
+          child.stdin.write(input);
+          child.stdin.end();
+        }
+      };
+      if (queued && (this._pyActive || 0) >= 3) {
+        (this._pyQueue || (this._pyQueue = [])).push(start);
+      } else {
+        if (queued) this._pyActive = (this._pyActive || 0) + 1;
+        start();
       }
     });
   }
@@ -14262,19 +14402,25 @@ var LinkBrainActions = class extends Plugin {
   syncRunOpen(now = Date.now()) {
     try {
       const file = path.join(this.app.vault.adapter.getBasePath(), this.lbPath("_archive/sync-log.jsonl"));
-      const size = fs.statSync(file).size, len = Math.min(size, 65536), buf = Buffer.alloc(len);
-      const fd = fs.openSync(file, "r");
-      try {
-        fs.readSync(fd, buf, 0, len, size - len);
-      } finally {
-        fs.closeSync(fd);
-      }
-      const lines = buf.toString("utf8").split(String.fromCharCode(10)).filter((l) => l.trim());
+      const st = fs.statSync(file), key = `${st.mtimeMs}:${st.size}`;
       let last = null;
-      try {
-        last = JSON.parse(lines[lines.length - 1]);
-      } catch {
-        return null;
+      if (this._syncLogTail && this._syncLogTail.file === file && this._syncLogTail.key === key) {
+        last = this._syncLogTail.last;
+      } else {
+        const size = st.size, len = Math.min(size, 65536), buf = Buffer.alloc(len);
+        const fd = fs.openSync(file, "r");
+        try {
+          fs.readSync(fd, buf, 0, len, size - len);
+        } finally {
+          fs.closeSync(fd);
+        }
+        const lines = buf.toString("utf8").split(String.fromCharCode(10)).filter((l) => l.trim());
+        try {
+          last = JSON.parse(lines[lines.length - 1]);
+        } catch {
+          last = null;
+        }
+        this._syncLogTail = { file, key, last };
       }
       if (!last || last.finished_at) return null;
       const at = Date.parse(last.updated_at || last.started_at || "");
@@ -14794,6 +14940,11 @@ var LinkBrainActions = class extends Plugin {
     });
     let retriedTimeout = false;
     const refresh = async (deep = false) => {
+      if (this.backendInstalling?.()) {
+        paint({ state: "checking" }, true);
+        recheckWhenBackend();
+        return;
+      }
       const cached = this.accountCache;
       if (!deep && cached && !await this.accountCacheStale()) {
         paint({ ...cached.row, _at: checkedAtOf(cached.row, cached.at) });
@@ -15137,8 +15288,9 @@ var LinkBrainActions = class extends Plugin {
       if (!quiet) new Notice2("已关闭 CapsLock 语音输入。");
       return true;
     }
-    if (await running("start_client")) return true;
     const dir = this.capsWriterDir();
+    if (quiet && !dir) return false;
+    if (await running("start_client")) return true;
     if (!dir) {
       if (!quiet) new Notice2("没找到 CapsWriter（需要 start_client.exe）。请在设置里填它的目录，或先安装 CapsWriter-Offline。", 1e4);
       return false;
@@ -15250,9 +15402,11 @@ var LinkBrainActions = class extends Plugin {
   }
   // 1103：小红书账号此刻真被占着吗——懒人安装只在「同步收藏 / 读专辑 / 补评论」那几步用号；装组件、建目录、补 AI 时扫码不用停它
   xhsBusy() {
+    const r = this.homeState && this.homeState.run;
+    if (r && r.resumed && r.state === "running" && (r.current === "sync" || r.current === "albums" || r.current === "comments")) return true;
     if (!this.running) return false;
     if (this.running !== "装好并跑完") return true;
-    const cur = this.homeState && this.homeState.run && this.homeState.run.current;
+    const cur = r && r.current;
     return cur === "sync" || cur === "albums" || cur === "comments";
   }
   async loginAccount(force = false) {

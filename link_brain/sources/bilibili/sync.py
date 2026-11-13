@@ -456,25 +456,38 @@ def run_sync(*, dry_run: bool = False, limit: int | None = None, max_duration_s:
         cleared = sweep_dead_tmp()
         if cleared:
             say(f"清掉上次中断留下的 {cleared} 个半截下载目录（那几条这次重下）")
+    def _early_stop(code: str, message: str) -> dict[str, Any]:
+        out.update(ok=False, code=code, message=message)
+        if not dry_run:
+            try:
+                prev = storage.read_json(favorites.sync_root() / LAST_SYNC)
+            except (OSError, ValueError):
+                prev = None
+            rec = dict(prev) if isinstance(prev, dict) and prev else dict(out)
+            head = message.split("；", 1)[0].split("：", 1)[0]
+            rec.update(state="stopped", stopped=f"要人处理：{head}", ok=False, code=code,
+                       message=message, started_at=started, finished_at=_now(), pid=None)
+            try:
+                storage.write_json(favorites.sync_root() / LAST_SYNC, rec)
+            except OSError as exc:
+                print(f"[bilibili sync] last-sync.json 没写上：{errtext(exc)}", file=sys.stderr)
+        return out
+
     try:
         if st.get("state") == "unknown":
             # 1031：查不到 ≠ 没登录（断网 / 接口抽风），别叫用户去重新扫码
-            out.update(ok=False, code="NETWORK", message=f"查不到 B 站登录状态（{st.get('detail') or st.get('reason') or '网络不通'}）：{HINTS['NETWORK']}")
-            return out
+            return _early_stop("NETWORK", f"查不到 B 站登录状态（{st.get('detail') or st.get('reason') or '网络不通'}）：{HINTS['NETWORK']}")
         if st.get("state") != "logged_in":
-            out.update(ok=False, code="NOT_LOGGED_IN", message=f"B 站没登录或登录已失效：{HINTS['NOT_LOGGED_IN']}")
-            return out
+            return _early_stop("NOT_LOGGED_IN", f"B 站没登录或登录已失效：{HINTS['NOT_LOGGED_IN']}")
         mid = login.my_mid(client)
         if not mid:
-            out.update(ok=False, code="UNKNOWN", message="查不到自己的 mid，没法列收藏夹（多半是登录刚失效或网络抖了一下，稍后再试）")
-            return out
+            return _early_stop("UNKNOWN", "查不到自己的 mid，没法列收藏夹（多半是登录刚失效或网络抖了一下，稍后再试）")
         res = favorites.list_folders(client, mid)
         if res["status"] not in ("ok", "empty"):
             kind = (res.get("error") or {}).get("reason")
             code = {"rate_limited": "HTTP_429", "not_logged_in": "NOT_LOGGED_IN", "network": "NETWORK", "timeout": "NETWORK"}.get(str(kind), "SYNC_FAILED")
             msg = f"列收藏夹失败：{(res.get('error') or {}).get('message') or res['status']}"
-            out.update(ok=False, code=code, message=msg + (f"；{HINTS[code]}" if code in HINTS else ""))
-            return out
+            return _early_stop(code, msg + (f"；{HINTS[code]}" if code in HINTS else ""))
         rows = res["folders"]
         _write_folder_list(mid, rows)
         want = {f.strip() for f in folders if f.strip()} if folders else set()
@@ -1021,11 +1034,12 @@ def _stop_before_start(started: str, dry_run: bool, code: str, reason: str) -> d
         last = storage.read_json(favorites.sync_root() / LAST_SYNC)
     except (OSError, ValueError):
         last = None
-    if isinstance(last, dict) and last:
-        last.update(state="stopped", stopped=out["stopped"], ok=False, code=code, message=msg,
-                    started_at=started, finished_at=out["finished_at"], pid=None)
+    if not dry_run:
+        target = dict(last) if isinstance(last, dict) and last else dict(out)
+        target.update(state="stopped", stopped=out["stopped"], ok=False, code=code, message=msg,
+                      started_at=started, finished_at=out["finished_at"], pid=None)
         try:
-            storage.write_json(favorites.sync_root() / LAST_SYNC, last)
+            storage.write_json(favorites.sync_root() / LAST_SYNC, target)
         except OSError as exc:
             print(f"[bilibili sync] last-sync.json 没写上：{errtext(exc)}", file=sys.stderr)
     return out

@@ -933,18 +933,21 @@ class LinkBrainActions extends Plugin {
         if (r && typeof r.catch === 'function') r.catch(e => console.error(`[lb] ${file} 没挂上`, e));
       } catch (e) { console.error(`[lb] ${file} 没加载上`, e); }
     }
-    // 首次引导 + Dataview 提示（onboarding-ui.js）：窗口开好后再查，不拖慢启动
-    if (this.app.workspace?.onLayoutReady) this.app.workspace.onLayoutReady(() => { this.onboardTimer = setTimeout(() => this.startupChecks().catch(e => console.error('[lb] 启动检查没做完', e)), 1500); });
+    // 1009：没有分步引导了——首次打开按轻量版自动装好并跑一次（home-ui firstRun），设置页顶部就是功能开关；命令 id 不变
+    // 1113：先把设置页注册好，再挂启动检查——用户在「设置 → 第三方插件」里刚点启用开关时，80ms 内直接切过去，不让人干等 1.5s+
+    this.addCommand({ id: 'open-onboarding', name: '打开设置', callback: () => this.openSetupPage('overview') });
+    this.settingTab = new LinkBrainSettingTab(this.app, this);
+    this.addSettingTab(this.settingTab);
+    if (this.app.workspace?.onLayoutReady) this.app.workspace.onLayoutReady(() => {
+      const inSettings = !!(this.app.setting && this.app.setting.activeTab);
+      this.onboardTimer = setTimeout(() => this.startupChecks().catch(e => console.error('[lb] 启动检查没做完', e)), inSettings ? 80 : 1500);
+    });
     // 1009：打开 Obsidian 一分半后看一眼评论有没有没补齐的，有就后台接着补（单实例；号要人处理时它自己停下等）
     // 1104（审查 2）：首轮装后端 / 一键装好在跑时不另起——那一轮最后自己会安排补评论、整理目录，别和它抢 CPU、重复安排
     const firstRunBusy = () => this.firstRunBusy();
     if (this.app.workspace?.onLayoutReady) this.app.workspace.onLayoutReady(() => { this.fillTimer = setTimeout(() => { if (!firstRunBusy()) this.ensureCommentFill('startup'); }, 90000); });
     // 1023 ARCH-AUDIT 第 1 批：上次同步被打断 / 别处导入过，目录还没跟上 → 打开 Obsidian 20 秒后补建一次（没有待重建就秒回、不碰文件；不占「正在跑」）
     if (this.app.workspace?.onLayoutReady) this.app.workspace.onLayoutReady(() => { this.freshTimer = setTimeout(() => { if (!firstRunBusy()) this.spawnPy(['-m', 'link_brain', 'catalog', '--if-dirty']).catch(() => {}); }, 20000); });
-    // 1009：没有分步引导了——首次打开按轻量版自动装好并跑一次（home-ui firstRun），设置页顶部就是功能开关；命令 id 不变
-    this.addCommand({ id: 'open-onboarding', name: '打开设置', callback: () => this.openSetupPage('overview') });
-    this.settingTab = new LinkBrainSettingTab(this.app, this);
-    this.addSettingTab(this.settingTab);
     this.addCommand({id:'search-collections',name:'搜索收藏',callback:async()=>{
       this.focusCatalogSearch=true;
       await this.openLibraryPage('catalog');
@@ -1072,9 +1075,10 @@ class LinkBrainActions extends Plugin {
   watchSettingsFile() {
     try {
       const fs = require('fs');
-      const file = path.join(this.app.vault.adapter.getBasePath(), this.manifest.dir, 'data.json');
+      const dir = path.join(this.app.vault.adapter.getBasePath(), this.manifest.dir);
       let timer = null;
-      const w = fs.watch(file, { persistent: false }, () => {
+      const w = fs.watch(dir, { persistent: false }, (_ev, name) => {
+        if (name && name !== 'data.json') return;
         if (Date.now() - (this._selfWriteAt || 0) < 1500) return;
         clearTimeout(timer); timer = setTimeout(() => this.onExternalSettingsChange(), 400);
       });
@@ -1183,6 +1187,14 @@ class LinkBrainActions extends Plugin {
     return json;
   }
   async getSyncSchedule() {
+    if (this.backendInstalling?.()) {
+      // 后端还在装：先回「还没配好」占位，等装好后首页重画再读，不在安装期抛错
+      const h = this.homeUI?.();
+      if (h && typeof h.onRepaint === 'function' && !this._schedWaitBackend) {
+        this._schedWaitBackend = h.onRepaint(() => { if (!this.backendInstalling?.()) { try { this._schedWaitBackend(); } catch {} this._schedWaitBackend = null; this.scheduleCache = null; } });
+      }
+      return { task: null, freq: 'none', enabled: false, installable: true };
+    }
     if (this.scheduleCache && Date.now() - this.scheduleCache.at < 60000) return this.scheduleCache.cur;
     if (this.schedulePending) return this.schedulePending;
     this.schedulePending = this.loadSyncSchedule();
@@ -1269,7 +1281,7 @@ class LinkBrainActions extends Plugin {
     this.repoRoot = this.backend.mode === 'repo' ? this.backend.cwd : null;
     return this.backend;
   }
-  // lwa 仓根在本库里的相对前缀：独立开 lwa vault 时是 ''，挂进 LER Vault 时是 '知识库【小红书】'。
+  // lwa 仓根在本库里的相对前缀：独立打开收藏库时是 ''，作为子文件夹放进大库时是子目录名。
   async findArchiveRoot() {
     const a = this.app.vault.adapter;
     try {
@@ -1288,11 +1300,11 @@ class LinkBrainActions extends Plugin {
 
 
   // 所有 Python 子进程都从这里起（统一 cwd / env / windowsHide）；一次性调用走下面的 spawnPy，常驻问答 worker 直接用它。
-  // 第 5 批 B2：仓库模式 = python -m link_brain（cwd 仓根，作者本机现状）；否则 = 后端命令 + 子命令；都带 LINK_BRAIN_VAULT。
+  // 第 5 批 B2：仓库模式 = python -m link_brain（cwd 仓根）；否则 = 后端命令 + 子命令；都带 LINK_BRAIN_VAULT。
   // 后端命令找不到：抛 ENOENT 风格的错（spawnPy 接成 code=-1，runPy 给装法）。
   currentBackend() {
     if (this.backend) return this.backend;
-    if (this.repoRoot) { const exe = pickPython({ root: this.repoRoot, configured: this.settings?.pythonPath }); return { mode: 'repo', exe, prefix: [], cwd: this.repoRoot, command: pyCommand(exe || PY) }; }
+    if (this.repoRoot) { const exe = pickPython({ root: this.repoRoot, configured: this.settings?.pythonPath }) || PY; return { mode: 'repo', exe, prefix: [], cwd: this.repoRoot, command: pyCommand(exe) }; }
     return { mode: 'repo', exe: PY, prefix: [], cwd: undefined, command: `${PY} -m link_brain` };   // 没走过 onload（单测）：旧行为
   }
   pyEnv(extra = null) {
@@ -1326,54 +1338,75 @@ class LinkBrainActions extends Plugin {
     }
     return new Promise((resolve) => {
       let child, done = false, out = '', err = '', all = '', timedOut = false, timer = null;
+      // 1113（虚拟机实测：Windows 托管模式下每次 link-brain.exe 连带起 3 个系统进程，打开设置页并发 8–9 个查询 = 20+ 进程抢双核）：
+      // 非互斥、非流式、无 stdin 的后台短查询最多同时跑 3 个（留 1 槽给快速读状态，不被慢探测堵死），排队期间不扣自己的 timeoutMs
+      const queued = !exclusive && !onChild && !onLine && !raw && input == null && (!timeoutMs || timeoutMs <= 65000);
+      let slotHeld = false;
+      const releaseSlot = () => {
+        if (!slotHeld) return;
+        slotHeld = false;
+        this._pyActive = Math.max(0, (this._pyActive || 1) - 1);
+        const next = this._pyQueue && this._pyQueue.shift();
+        if (next) { this._pyActive = (this._pyActive || 0) + 1; next(); }
+      };
       const finish = (code, spawnError) => {
         if (done) return; done = true;
         if (timer) clearTimeout(timer);
+        releaseSlot();
         if (exclusive && this.runningChild === child) { this.running = null; this.runningChild = null; }
         if (exclusive) { this.runningProgress = ''; this.taskChanged(); }
         resolve({ code: timedOut ? -2 : code, json: parseLastJson(out), out, err: spawnError != null ? spawnError : err, all, timedOut });
       };
-      try {
-        // 1105（虚拟机实测：同步中关 Obsidian，`setup run` 跟着死、它起的同步子进程成了孤儿、写进度 EINVAL 失败）：
-        // Electron/libuv 把子进程放进「父进程退出就全杀」的 Job；互斥长任务（一键装好 / 同步 / 抓评论）要在 Obsidian 关掉后接着跑完，
-        // 得 detached（不进那个 Job）+ unref。管道照旧（进度边读边画）；Obsidian 关了管道断掉，Python 侧 stdout_emit 切到日志文件接着写。
-        child = raw ? spawn(raw.exe, raw.args, { cwd: raw.cwd, env: this.pyEnv(env), windowsHide: true, detached: !!exclusive }) : this.pyChild(args, { env, detached: !!exclusive });
-        if (exclusive) { try { child.unref?.(); } catch {} }
-      } catch (e) {
-        if (exclusive) this.running = null;
-        finish(-1, e.message); return;
-      }
-      if (exclusive) this.runningChild = child;
-      if (onChild) { try { onChild(child); } catch (e) { console.error('[lb] onChild', e); } }
-      if (timeoutMs) timer = setTimeout(async () => {
-        timedOut = true;
-        try { await this.killTree(child.pid); } catch {}
-        if (!done) setTimeout(() => { if (!done) { try { child.kill(); } catch {} } }, 3000);
-      }, timeoutMs);
-      let lineBuf = '';
-      child.stdout.on('data', (d) => {
-        const s = d.toString(); out += s; all += s;
-        if (exclusive) {
-          // 同步收藏那种只带 done / total 的老式进度行 → 「n/m 篇」；带 stage 的分步事件（setup run、抓全部评论）由调用方的 onLine 自己画
-          const progress = parseLastJson(s);
-          if (progress?.done != null && progress?.total != null && !progress.stage) {
-            this.runningProgress = `${progress.done}/${progress.total} 篇`; this.taskChanged();
+      const start = () => {
+        if (queued) slotHeld = true;
+        try {
+          // 1105（虚拟机实测：同步中关 Obsidian，`setup run` 跟着死、它起的同步子进程成了孤儿、写进度 EINVAL 失败）：
+          // Electron/libuv 把子进程放进「父进程退出就全杀」的 Job；互斥长任务（一键装好 / 同步 / 抓评论）要在 Obsidian 关掉后接着跑完，
+          // 得 detached（不进那个 Job）+ unref。管道照旧（进度边读边画）；Obsidian 关了管道断掉，Python 侧 stdout_emit 切到日志文件接着写。
+          child = raw ? spawn(raw.exe, raw.args, { cwd: raw.cwd, env: this.pyEnv(env), windowsHide: true, detached: !!exclusive }) : this.pyChild(args, { env, detached: !!exclusive });
+          if (exclusive) { try { child.unref?.(); } catch {} }
+        } catch (e) {
+          if (exclusive) this.running = null;
+          finish(-1, e.message); return;
+        }
+        if (exclusive) this.runningChild = child;
+        if (onChild) { try { onChild(child); } catch (e) { console.error('[lb] onChild', e); } }
+        if (timeoutMs) timer = setTimeout(async () => {
+          timedOut = true;
+          try { await this.killTree(child.pid); } catch {}
+          if (!done) setTimeout(() => { if (!done) { try { child.kill(); } catch {} } }, 3000);
+        }, timeoutMs);
+        let lineBuf = '';
+        child.stdout.on('data', (d) => {
+          const s = d.toString(); out += s; all += s;
+          if (exclusive) {
+            // 同步收藏那种只带 done / total 的老式进度行 → 「n/m 篇」；带 stage 的分步事件（setup run、抓全部评论）由调用方的 onLine 自己画
+            const progress = parseLastJson(s);
+            if (progress?.done != null && progress?.total != null && !progress.stage) {
+              this.runningProgress = `${progress.done}/${progress.total} 篇`; this.taskChanged();
+            }
           }
-        }
-        if (!onLine) return;
-        lineBuf += s;
-        for (let i; (i = lineBuf.indexOf('\n')) >= 0;) {
-          const line = lineBuf.slice(0, i).trim(); lineBuf = lineBuf.slice(i + 1);
-          if (line) { try { onLine(line); } catch (e) { console.error('[lb] onLine', e); } }
-        }
-      });
-      child.stderr.on('data', (d) => { const s = d.toString(); err += s; all += s; });
-      child.on('close', (code) => {
-        if (onLine && lineBuf.trim()) { try { onLine(lineBuf.trim()); } catch (e) { console.error('[lb] onLine', e); } lineBuf = ''; }
-        finish(code);
-      });
-      child.on('error', (e) => finish(-1, e.message));
-      if (input != null) { child.stdin.on?.('error', () => {}); child.stdin.write(input); child.stdin.end(); }
+          if (!onLine) return;
+          lineBuf += s;
+          for (let i; (i = lineBuf.indexOf('\n')) >= 0;) {
+            const line = lineBuf.slice(0, i).trim(); lineBuf = lineBuf.slice(i + 1);
+            if (line) { try { onLine(line); } catch (e) { console.error('[lb] onLine', e); } }
+          }
+        });
+        child.stderr.on('data', (d) => { const s = d.toString(); err += s; all += s; });
+        child.on('close', (code) => {
+          if (onLine && lineBuf.trim()) { try { onLine(lineBuf.trim()); } catch (e) { console.error('[lb] onLine', e); } lineBuf = ''; }
+          finish(code);
+        });
+        child.on('error', (e) => finish(-1, e.message));
+        if (input != null) { child.stdin.on?.('error', () => {}); child.stdin.write(input); child.stdin.end(); }
+      };
+      if (queued && (this._pyActive || 0) >= 3) {
+        (this._pyQueue ||= []).push(start);
+      } else {
+        if (queued) this._pyActive = (this._pyActive || 0) + 1;
+        start();
+      }
     });
   }
 
@@ -1440,10 +1473,17 @@ class LinkBrainActions extends Plugin {
   syncRunOpen(now = Date.now()) {
     try {
       const file = path.join(this.app.vault.adapter.getBasePath(), this.lbPath('_archive/sync-log.jsonl'));
-      const size = fs.statSync(file).size, len = Math.min(size, 65536), buf = Buffer.alloc(len);
-      const fd = fs.openSync(file, 'r'); try { fs.readSync(fd, buf, 0, len, size - len); } finally { fs.closeSync(fd); }
-      const lines = buf.toString('utf8').split(String.fromCharCode(10)).filter(l => l.trim());
-      let last = null; try { last = JSON.parse(lines[lines.length - 1]); } catch { return null; }
+      const st = fs.statSync(file), key = `${st.mtimeMs}:${st.size}`;
+      let last = null;
+      if (this._syncLogTail && this._syncLogTail.file === file && this._syncLogTail.key === key) {
+        last = this._syncLogTail.last;
+      } else {
+        const size = st.size, len = Math.min(size, 65536), buf = Buffer.alloc(len);
+        const fd = fs.openSync(file, 'r'); try { fs.readSync(fd, buf, 0, len, size - len); } finally { fs.closeSync(fd); }
+        const lines = buf.toString('utf8').split(String.fromCharCode(10)).filter(l => l.trim());
+        try { last = JSON.parse(lines[lines.length - 1]); } catch { last = null; }
+        this._syncLogTail = { file, key, last };
+      }
       if (!last || last.finished_at) return null;
       const at = Date.parse(last.updated_at || last.started_at || '');
       return Number.isFinite(at) && now - at < 60 * 60000 ? last : null;
@@ -1789,6 +1829,7 @@ class LinkBrainActions extends Plugin {
     // deep=true（「重新检查」/ 主按钮重试）才深查。
     let retriedTimeout = false;
     const refresh = async (deep = false) => {
+      if (this.backendInstalling?.()) { paint({state: 'checking'}, true); recheckWhenBackend(); return; }
       const cached = this.accountCache;
       if (!deep && cached && !(await this.accountCacheStale())) { paint({...cached.row, _at: checkedAtOf(cached.row, cached.at)}); return; }
       if (!deep && this.accountCache) paint({...this.accountCache.row, _at: checkedAtOf(this.accountCache.row, this.accountCache.at)}, true);
@@ -2013,8 +2054,9 @@ class LinkBrainActions extends Plugin {
       if (!quiet) new Notice('已关闭 CapsLock 语音输入。');
       return true;
     }
-    if (await running('start_client')) return true;
     const dir = this.capsWriterDir();
+    if (quiet && !dir) return false;   // 启动静默检查：本机根本没装 CapsWriter 时不起 PowerShell 探进程
+    if (await running('start_client')) return true;
     if (!dir) { if (!quiet) new Notice('没找到 CapsWriter（需要 start_client.exe）。请在设置里填它的目录，或先安装 CapsWriter-Offline。', 10000); return false; }
     const start = (exe, task) => this.psRun(`if (Get-ScheduledTask -TaskName '${task}' -ErrorAction SilentlyContinue) { Start-ScheduledTask -TaskName '${task}' } else { Start-Process -FilePath '${path.join(dir, exe).replace(/'/g, "''")}' -WorkingDirectory '${dir.replace(/'/g, "''")}' -WindowStyle Hidden }`);
     if (!(await running('start_server'))) await start('start_server.exe', 'CapsWriter Server');
@@ -2101,9 +2143,11 @@ class LinkBrainActions extends Plugin {
   }
   // 1103：小红书账号此刻真被占着吗——懒人安装只在「同步收藏 / 读专辑 / 补评论」那几步用号；装组件、建目录、补 AI 时扫码不用停它
   xhsBusy() {
+    const r = this.homeState && this.homeState.run;
+    if (r && r.resumed && r.state === 'running' && (r.current === 'sync' || r.current === 'albums' || r.current === 'comments')) return true;
     if (!this.running) return false;
     if (this.running !== '装好并跑完') return true;
-    const cur = this.homeState && this.homeState.run && this.homeState.run.current;
+    const cur = r && r.current;
     return cur === 'sync' || cur === 'albums' || cur === 'comments';   // 1103：读专辑也用号
   }
   async loginAccount(force = false) {

@@ -16,7 +16,7 @@ if (await LB.reuseDom()) return;
 // 原先 root / pane / 外层滚动区是第一次运行时的常量，挂回后还指着旧容器（已摘下）：takePending 当页面不在直接返回，
 // fitPane 当页面不在把监听全摘了（输入框和对话区高度不再跟着窗口算），右栏也找不到所属标签页。现在挂回时 rebindRoot() 换成新的。
 let root = dv.container;
-// 这个仓可能被挂进别的库的子目录（如 LER Vault/知识库【小红书】/）；数据里的路径都相对 lwa 仓根，统一过 lbPath 补挂载前缀。
+// 这个仓可能被挂进别的库的子目录；数据里的路径都相对 lwa 仓根，统一过 lbPath 补挂载前缀。
 const lbPath = LB.path;
 let pane = root.closest('.markdown-preview-view, .markdown-source-view');
 if (pane) pane.classList.add('lb-chatpage');

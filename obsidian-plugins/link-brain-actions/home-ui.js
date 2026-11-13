@@ -442,7 +442,7 @@ module.exports = function homeUI(obsidian, plugin) {
     }
     return res;
   }
-  const backendMissing = () => { try { return plugin.currentBackend?.().mode === 'missing'; } catch { return false; } };
+  const backendMissing = () => { try { const b = plugin.currentBackend?.(); return !!(b && (b.mode === 'missing' || (b.mode === 'repo' && !b.exe))); } catch { return false; } };
 
   // —— 首次（零配置）：新装、库里还没有收藏 → 按轻量版自动跑一次 ——
   async function firstRun() {
@@ -467,10 +467,14 @@ module.exports = function homeUI(obsidian, plugin) {
     if (!Array.isArray(s.selected)) s.selected = [...LIGHT];
     await save();
     // 1103 作者：全自动、不要「开始」——直接把人带到「懒人安装」卡片（上面能边跑边改选项，下面是进度）；已经开着就不重画（别冲掉正在填的）
-    try { if (!(plugin.app?.setting?.activeTab && plugin.app.setting.activeTab === plugin.settingTab)) plugin.openSetupPage?.(); }
+    const alreadyOnTab = !!(plugin.app?.setting?.activeTab && plugin.app.setting.activeTab === plugin.settingTab);
+    try { if (!alreadyOnTab) plugin.openSetupPage?.(); }
     catch (e) { console.error('[lb] 设置页没打开', e); }
-    plugin.notify('Link Brain 正在自动安装并同步：进度在设置页「懒人安装」，上面的选项随时能改。', { ms: 12000,
-      actions: [{ label: '看进度', run: () => plugin.openSetupPage?.() }] });
+    const nowOnTab = !!(plugin.app?.setting?.activeTab && plugin.app.setting.activeTab === plugin.settingTab);
+    if (!nowOnTab) {
+      plugin.notify('Link Brain 正在自动安装并同步：进度在设置页「懒人安装」，上面的选项随时能改。', { ms: 12000,
+        actions: [{ label: '看进度', run: () => plugin.openSetupPage?.() }] });
+    }
     runAll().catch(e => console.error('[lb] 首次自动跑没跑完', e));
     return 'started';
   }
@@ -611,7 +615,7 @@ module.exports = function homeUI(obsidian, plugin) {
       const busy = !!(run && run.state === 'running');
       const br = st.backendRun, installing = !!(br && br.state === 'running');
       const missing = backendMissing();
-      if (busy && run.resumed) acts.createEl('span', { cls: 'setting-item-description', text: '上次关 Obsidian 前启动的安装还在后台跑，这里停不了；进度照文件续画' });
+      if (busy && run.resumed) acts.createEl('span', { cls: 'setting-item-description', text: '上次关 Obsidian 前启动的安装还在后台跑，进度照文件续画' });
       else if (busy) acts.createEl('button', { cls: 'lb-run-stop', text: '停止（做了的都留着）' }).onclick = () => stopRun();
       else if (missing || installing) {
         // 1102：还没有后端（新电脑，可能连 Python 都没有）→ 这个主按钮先管「一键装好」：自己下载 uv / Python / link-brain
@@ -623,13 +627,17 @@ module.exports = function homeUI(obsidian, plugin) {
       } else {
         const again = !!(run && run.result && run.result.interrupted);
         const go = acts.createEl('button', { cls: 'lb-run-go mod-cta', text: again ? '再跑一次' : '一键装好 / 跑完' });
-        // 按钮不能点时，旁边一句为什么
-        const why = plugin.running ? plugin.busyText() : st.planError ? '读不到这台电脑装了什么：上面「这台电脑」那一行点重试' : !st.plan ? '正在看这台电脑装了什么…' : '';
+        // 按钮不能点时，旁边一句为什么；读不到功能清单时就地给「重试」（不再指去不存在的「上面『这台电脑』那一行」）
+        const why = plugin.running ? plugin.busyText() : st.planError ? '读不到这台电脑装了什么（电脑正忙或刚装完）' : !st.plan ? '正在看这台电脑装了什么…' : '';
         go.disabled = !!why;
         go.onclick = () => runAll();
         acts.createEl('span', { cls: 'setting-item-description' + (why ? ' lb-why' : ''),
           text: why || (brief ? '装好上面勾的，再把同步、认字、整理目录一口气跑完。'
             : '装好打开的功能，再把同步小红书收藏、认图片里的字、概要、整理目录一口气跑完（没开 AI 就只跑免费的部分）。B 站视频占地方，不在这里下：到「收藏与同步 → B 站」手动同步。') });
+        if (st.planError && !plugin.running) {
+          const retryBtn = acts.createEl('button', { cls: 'lb-link', text: '重试' });
+          retryBtn.onclick = () => { st.planError = null; repaint(); loadPlan(true).catch(() => {}); };
+        }
       }
       // 装后端的五步（uv → Python → 环境 → link-brain → 自检）：跑的时候逐步画 ✓ / ⟳ / ✗ + 下载进度条；完了只留一句结果
       if (br && (installing || (br.result && !run))) {

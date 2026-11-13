@@ -124,16 +124,22 @@ module.exports = function (obsidian, plugin) {
       // 1104 作者：首轮全自动时自动打开的设置页直接是「懒人安装」卡片，不先出「开始使用 LWA」引导（新库里引导会盖住安装进度）。
       // 引导记成走过；想走还能在「06 修复 → 重新走一遍首次设置」进
       const skipGuide = () => { plugin.settings.onboarding = { ...(plugin.settings.onboarding || {}), guideDone: true }; };
-      if (b.mode === 'missing') {
+      const needBackend = () => { const cur = plugin.currentBackend(); return !!(cur && (cur.mode === 'missing' || (cur.mode === 'repo' && !cur.exe))); };
+      if (needBackend()) {
         skipGuide();
         Promise.resolve(plugin.saveSettings()).catch(e => console.error('[lb] 引导状态没存上', e));
         // 1102：不再只弹「复制安装命令」——新电脑（可能连 Python 都没有）由插件自己装后端；装好接着走首次自动跑，没装上才提示并停下
-        // 1103 作者：全自动——直接打开设置页的「懒人安装」卡片（上面边装边选，下面是进度），通知只是个入口
+        // 1113：先把 backendRun 标成 running 再打开设置页——避免 renderPage 在「还没标在装后端」的那一拍并发跑出 4 块「暂时读不到」报错框；
+        //       设置页已经切到「懒人安装」时不再叠右上角常驻通知（否则会挡住 04–06 导航条）
+        const gotP = installBackend({ quiet: true });
         try { plugin.openSetupPage?.(); } catch (e) { console.error('[lb] 设置页没打开', e); }
-        plugin.notify('Link Brain 正在自动安装（后端、认字、读取组件，几百 MB）：进度在设置页「懒人安装」，上面的选项随时能改。', { ms: 12000,
-          actions: [{ label: '看进度', run: () => plugin.openSetupPage?.() }] });
-        const got = await installBackend({ quiet: true });
-        if (!got || !got.ok || plugin.currentBackend().mode === 'missing') {
+        const onTab = !!(plugin.app?.setting?.activeTab && plugin.app.setting.activeTab === plugin.settingTab);
+        if (!onTab) {
+          plugin.notify('Link Brain 正在自动安装（后端、认字、读取组件，几百 MB）：进度在设置页「懒人安装」，上面的选项随时能改。', { ms: 12000,
+            actions: [{ label: '看进度', run: () => plugin.openSetupPage?.() }] });
+        }
+        const got = await gotP;
+        if (!got || !got.ok || needBackend()) {
           // 1105（GPT 审查 U2）：记下「启动检查停在这」——用户之后手点「一键装好」装好了，home-ui installBackend 接着把启动检查走完
           try { plugin.homeUI().state().startupPending = true; } catch {}
           noticeWithButton(plugin.backendMissingText() + (got && got.message ? '（自动安装没做成：' + got.message + '）' : ''), '复制安装命令', () => copy(BACKEND_INSTALL), 30000);
@@ -159,12 +165,15 @@ module.exports = function (obsidian, plugin) {
       const shown = [];
       const b = plugin.currentBackend();
       // 1103：正在装后端时不另挂提示（进度就在下面「懒人安装」卡片里）；没在装才说缺后端。后端一装好这块自己消失（挂在 home 的重画上）
-      if (b.mode === 'missing' && !plugin.backendInstalling?.()) {
+      if ((b.mode === 'missing' || (b.mode === 'repo' && !b.exe)) && !plugin.backendInstalling?.()) {
         const box = hintBox(c, plugin.backendMissingText(), [['一键装好', () => installBackend()], ['复制安装命令', () => copy(BACKEND_INSTALL)]], 'is-backend');
         shown.push('backend');
         const h = plugin.homeUI?.();
         if (h && typeof h.onRepaint === 'function') {
-          const off = h.onRepaint(() => { if (plugin.backendInstalling?.() || plugin.currentBackend().mode !== 'missing') { box.remove?.(); off(); } });
+          const off = h.onRepaint(() => {
+            const cur = plugin.currentBackend();
+            if (plugin.backendInstalling?.() || !(cur.mode === 'missing' || (cur.mode === 'repo' && !cur.exe))) { box.remove?.(); off(); }
+          });
         }
       }
       if (plugin.mediaNav?.skipped) {

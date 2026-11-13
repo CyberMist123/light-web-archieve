@@ -85,8 +85,19 @@ function makePlugin(base, saved = {}) {
   assert.equal(Plugin.__merge({}).pythonPath, '', '默认空 = 按默认找');
 
   // ── 3. 真走 locateCollection：没 .venv → python；有 .venv → 它；配了 → 配的。起进程和 MCP 命令一致 ──
+  // 1113：造一个含假 python 的临时 PATH 目录，不依赖跑测试的宿主机器恰好把全局 python 放进系统 PATH（只有 WindowsApps 桩时也不误挂）
+  const fakePathBin = path.join(tmp, 'pathbin');
+  fs.mkdirSync(fakePathBin, { recursive: true });
+  fs.writeFileSync(path.join(fakePathBin, process.platform === 'win32' ? 'python.exe' : 'python'), '', { mode: 0o755 });
+  const origPathKey = Object.keys(process.env).find(k => k.toUpperCase() === 'PATH') || 'PATH';
+  const origPathVal = process.env[origPathKey];
+  process.env[origPathKey] = fakePathBin + (process.platform === 'win32' ? ';' : ':') + (origPathVal || '');
   let p = makePlugin(repoVault);
-  await p.locateCollection();
+  try {
+    await p.locateCollection();
+  } finally {
+    if (origPathVal === undefined) delete process.env[origPathKey]; else process.env[origPathKey] = origPathVal;
+  }
   assert.equal(p.backend.mode, 'repo'); assert.equal(p.backend.exe, 'python');
   assert.equal(p.mcpArgv()[0], 'python');
 

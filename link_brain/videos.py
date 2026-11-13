@@ -246,10 +246,13 @@ def transcribe(row, *, rescreen=False):
         result={'status':'skipped','code':got['code'],'error':why}
         _report(row,result)
         return {'item_id':row['item_id'],'status':'skipped','error':got['error']}
+    import shutil
+    from .sources.bilibili import ytdlp
+    ff = 'ffmpeg' if shutil.which('ffmpeg') else (ytdlp.ffmpeg_exe() or 'ffmpeg')
     audio=obj/'derived/transcript-audio.wav';audio.parent.mkdir(exist_ok=True)
     try:
         try:
-            subprocess.run(['ffmpeg','-v','error','-y','-i',str(obj/entry['file']),'-vn','-ac','1','-ar','16000',str(audio)],check=True,capture_output=True,timeout=180)
+            subprocess.run([ff,'-v','error','-y','-i',str(obj/entry['file']),'-vn','-ac','1','-ar','16000',str(audio)],check=True,capture_output=True,timeout=180)
         except subprocess.CalledProcessError as exc:
             err=(exc.stderr or b'').decode('utf-8','replace') if isinstance(exc.stderr,bytes) else str(exc.stderr or '')
             if any(x in err for x in _NO_AUDIO):

@@ -180,7 +180,12 @@ function placeUnderImages(root, box) {
     side.appendChild(box);
   };
   place();
-  mo = new MutationObserver(() => { if (!queued) { queued = true; requestAnimationFrame(place); } });
+  mo = new MutationObserver(recs => {
+    if (queued) return;
+    if (Array.isArray(recs) && recs.length && recs.every(r => r && r.target && r.target.closest && r.target.closest('.lb-dm-layer'))) return;
+    queued = true;
+    requestAnimationFrame(place);
+  });
   mo.observe(view, { childList: true, subtree: true });
 }
 

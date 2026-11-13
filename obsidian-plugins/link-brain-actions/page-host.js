@@ -178,7 +178,9 @@ module.exports = function pageHost(obsidian, plugin) {
     child.register(() => { alive = false; if (timer) clearTimeout(timer); timer = null; live.delete(entry); });
     // 库里的 .md 变了（同步写笔记、批注落盘、目录重建）→ 2.5 秒后重跑看得见的这一块（Dataview 也是这样）
     const schedule = file => {
-      if (!alive || !file || !/\.md$/i.test(String(file.path || ''))) return;
+      const fp = String(file && file.path || '');
+      if (!alive || !file || !/\.md$/i.test(fp)) return;
+      if (/(?:^|\/)PersonalWiki\//i.test(fp) && block.script !== 'wiki-view.js') return;
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => { timer = null; if (alive && el.isConnected) rerun().catch(e => console.error('[lb] 页面重跑失败', e)); }, RERUN_MS);
     };

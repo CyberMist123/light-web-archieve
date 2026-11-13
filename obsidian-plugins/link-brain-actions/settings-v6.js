@@ -81,9 +81,11 @@ module.exports = function (obsidian, plugin) {
   // 另一处就重读一次自己的值。设置页关掉时注销（tab.stops）。
   function onSettings(tab, refresh) {
     const ws = plugin.app && plugin.app.workspace;
-    if (!ws || typeof ws.on !== 'function') return;
+    if (!ws || typeof ws.on !== 'function') return null;
     const ref = ws.on('link-brain:settings', () => { try { refresh(); } catch (e) { console.error('[lb] 设置项没跟着刷新', e); } });
-    if (tab && tab.stops) tab.stops.push(() => { try { ws.offref(ref); } catch {} });
+    const stop = () => { try { ws.offref(ref); } catch {} };
+    if (tab && tab.stops) tab.stops.push(stop);
+    return stop;
   }
   // 下拉跟着设置走（别处改了，这里的值也变）
   const liveSelect = (tab, dd, get) => { if (dd) onSettings(tab, () => { const v = get(); if (dd.getValue() !== v) dd.setValue(v); }); return dd; };
@@ -519,15 +521,34 @@ module.exports = function (obsidian, plugin) {
       biliWas = now;
       if (now) paintLogin(biliStatus); else loadStatus();
     };
-    if (typeof plugin.onTask === 'function') tab.stops.push(plugin.onTask(onBiliTask));
-    const loadStatus = async () => {
-      try { const r = await plugin.runPy(['-m', 'link_brain', 'bilibili', 'status', '--json'], { label: 'B 站登录状态', timeoutMs: 60000, okCodes: [0, 1, 5] }); paintLogin(r.json); }
+    let statusAlive = true;
+    const offBiliTask = typeof plugin.onTask === 'function' ? plugin.onTask(onBiliTask) : null;
+    if (tab.stops) tab.stops.push(() => { statusAlive = false; if (offBiliTask) offBiliTask(); });
+    const loadStatus = async (force = false) => {
+      if (force) delete cache.biliStatus;
+      if (plugin.backendInstalling?.()) {
+        paintLogin(biliStatus);
+        const h = home();
+        if (h && typeof h.onRepaint === 'function') {
+          const off = h.onRepaint(() => { if (!plugin.backendInstalling?.()) { off(); if (statusAlive) loadStatus(true); } });
+          if (tab.stops) tab.stops.push(off);
+        }
+        return;
+      }
+      try {
+        const j = await cached('biliStatus', 30000, async () => {
+          const r = await plugin.runPy(['-m', 'link_brain', 'bilibili', 'status', '--json'], { label: 'B 站登录状态', timeoutMs: 60000, okCodes: [0, 1, 5] });
+          return r.json;
+        });
+        if (statusAlive) paintLogin(j);
+      }
       catch (e) {
+        if (!statusAlive) return;
         paintLogin(null); guide.setText('暂时读不到登录状态：' + errText(e));
         // 1104：后端还在装时查不了——装好以后自动再查一次（同小红书账号卡）
         const h = home();
         if (plugin.firstRunBusy?.() && h && typeof h.onRepaint === 'function') {
-          const off = h.onRepaint(() => { if (!plugin.firstRunBusy()) { off(); loadStatus(); } });
+          const off = h.onRepaint(() => { if (!plugin.firstRunBusy()) { off(); if (statusAlive) loadStatus(true); } });
           tab.stops.push(off);
         }
       }
@@ -540,7 +561,7 @@ module.exports = function (obsidian, plugin) {
         const ok = r.json && r.json.state === 'logged_in';
         plugin.notify(ok ? 'B 站已登录：正在后台读你的收藏夹，读好就能在「懒人安装」里勾' : ((r.json && r.json.message) || '没登录上'), { kind: ok ? 'ok' : 'warn' });
         if (ok) loadBiliFolders({ force: true }).catch(() => {});
-      } finally { done(); await loadStatus(); }
+      } finally { done(); await loadStatus(true); }
     };
     const logout = async () => {
       if (!(await plugin.confirm({ title: '退出 B 站登录？', body: '只删这台电脑上存的登录态（网页端和电视端），已下载的视频不动。', ok: '退出', danger: true }))) return;
@@ -548,11 +569,11 @@ module.exports = function (obsidian, plugin) {
         for (const extra of [[], ['--tv']]) await plugin.runPy(['-m', 'link_brain', 'bilibili', 'logout', '--json', ...extra], { label: 'B 站退出登录', timeoutMs: 60000 });
         plugin.notify('已退出 B 站登录');
       } catch (e) { plugin.notify('没退出：' + errText(e), { kind: 'error' }); }
-      finally { await loadStatus(); }
+      finally { await loadStatus(true); }
     };
     const openMenu = evt => plugin.showMenu && plugin.showMenu([
       { title: '重新扫码登录', icon: 'qr-code', onClick: () => login(null, 'tv') },
-      { title: '检查登录状态', icon: 'refresh-cw', onClick: () => loadStatus() },
+      { title: '检查登录状态', icon: 'refresh-cw', onClick: () => loadStatus(true) },
       { title: '退出登录', icon: 'log-out', danger: true, onClick: () => logout() },
     ], evt);
     loadStatus();
@@ -651,7 +672,10 @@ module.exports = function (obsidian, plugin) {
       fsec.createDiv({ cls: 'lb-bili-note', text: '默认全开；关掉 = 以后同步时整个跳过。新建的收藏夹自动算开着。' });
       const tools = fsec.createDiv({ cls: 'lb-bili-pick-tools' });
       const toggles = [];
-      const setAll = on => { for (const t of toggles) t.setValue(on); };
+      const setAll = on => {
+        for (const f of folders) { const id = String(f.id); if (on) skip.delete(id); else skip.add(id); }
+        for (const t of toggles) t.setValue(on);
+      };
       tools.createEl('button', { cls: 'lb-link', text: '全开' }).onclick = () => setAll(true);
       tools.createEl('button', { cls: 'lb-link', text: '全关' }).onclick = () => setAll(false);
       for (const f of folders) {
@@ -712,7 +736,7 @@ module.exports = function (obsidian, plugin) {
   }
 
   // ② 收藏与同步 · B 站同步（1031 作者：和小红书统一——①只放账号登录，同步选项 / 立即同步 / 上次 / 超长清单在②）
-  function biliSync(card, tab) {
+  function biliSync(card, tab, { deferLoad = false } = {}) {
     // —— 同步选项 ——
     const opts = card.createDiv({ cls: 'lb-bili-opts', attr: { 'data-section': 'bili-options' } });
     const o = biliOpts();
@@ -745,6 +769,7 @@ module.exports = function (obsidian, plugin) {
       pickNote.setText((d ? `超过 ${fmtDur(d)}、` : '') + '分 P 超过 5 个的视频先只记链接，在「挑要下的视频」里选中点「下载」就会下。' + (n ? `现在跳过 ${n} 个收藏夹。` : '现在全部收藏夹和稍后再看都同步。'));
     };
     paintPick();
+    const offPickSet = onSettings(null, paintPick);   // 页顶「懒人安装」直接勾收藏夹后，这里「跳过 N 个」同步更新；并进下面同一个 stop
     pickBtn.onclick = () => biliPicker({
       onSaved: () => { paintPick(); try { durSel && durSel.setValue(String(biliOpts().maxDuration)); } catch {} },
       onSyncNow: () => runBtn.onclick(),
@@ -767,9 +792,15 @@ module.exports = function (obsidian, plugin) {
     };
     // 1031 作者：跑的时候还挂着上一趟的报错，看着像没在跑——开跑就换成进度，跑完再读回「上次」
     const paintLive = text => { last.empty(); last.createDiv({ cls: 'lb-bili-last-main', text }); };
+    let lastLoaded = false, lastAlive = true;
+    const waitBackend = async () => { for (let i = 0; i < 240 && plugin.backendInstalling?.() && lastAlive; i++) await new Promise(r => setTimeout(r, 1000)); };
     const loadLast = async () => {
-      try { const r = await plugin.runPy(['-m', 'link_brain', 'bilibili', 'last', '--json'], { label: 'B 站上次同步', timeoutMs: 60000 }); paintLast(r.json); }
-      catch (e) { last.empty(); plugin.failBox ? plugin.failBox(last, '上次同步', e, loadLast) : null; }
+      lastLoaded = true;
+      if (!last.childElementCount) paintLive('上次：读取中…');
+      await waitBackend();
+      if (!lastAlive) return;
+      try { const r = await plugin.runPy(['-m', 'link_brain', 'bilibili', 'last', '--json'], { label: 'B 站上次同步', timeoutMs: 60000 }); if (lastAlive) paintLast(r.json); }
+      catch (e) { if (!lastAlive) return; last.empty(); plugin.failBox ? plugin.failBox(last, '上次同步', e, loadLast) : null; }
     };
     // 1103：B 站占自己的一格（plugin.biliRunning），小红书 / 懒人安装在跑不挡这里
     const mine = () => plugin.biliRunning === BILI_RUN_LABEL || plugin.biliRunning === BILI_EST_LABEL;
@@ -808,9 +839,10 @@ module.exports = function (obsidian, plugin) {
       } finally { stopWatch(); done(); paintRunning(); await loadLast(); }
     };
     const off = plugin.onTask ? plugin.onTask(paintRunning) : null;
-    if (off) (tab.stops || (tab.stops = [])).push(off);   // 设置页关掉时（hide / disposeStops）注销
+    (tab.stops || (tab.stops = [])).push(() => { lastAlive = false; if (off) off(); if (offPickSet) offPickSet(); });   // 设置页关掉时（hide / disposeStops）注销
     paintRunning();
-    loadLast();
+    if (!deferLoad) loadLast();
+    return { ensureLast: () => { if (!lastLoaded) loadLast(); } };
   }
 
   // ———————————————————— ② 收藏与同步 ————————————————————
@@ -856,7 +888,7 @@ module.exports = function (obsidian, plugin) {
   // 1031 作者：「小红书和 B 站会混淆」——顶上一个切换（小红书 · 实时同步 / B 站 · 暂不支持实时同步），选哪个只出哪个的设置。
   // 每次打开设置页默认小红书（别处「改定时」跳过来的锚点都在小红书那页）。
   // 1101：首次设置「同步」一步也用这个切换（小红书一页 = 同步时间 / 存哪些，B 站一页 = 同步选项 / 挑选 / 立即同步）
-  function platPanes(g) {
+  function platPanes(g, onPick = null) {
     const sw = g.createDiv({ cls: 'lb-plat-switch', attr: { role: 'tablist', 'data-section': 'sync-switch' } });
     const paneX = g.createDiv({ cls: 'lb-plat-pane', attr: { 'data-platform': 'xhs' } });
     const paneB = g.createDiv({ cls: 'lb-plat-pane', attr: { 'data-platform': 'bilibili' } });
@@ -868,7 +900,10 @@ module.exports = function (obsidian, plugin) {
       t.onclick = () => pick(id);
       return { id, t, pane };
     });
-    const pick = id => { for (const x of tabs) { const on = x.id === id; x.t.classList.toggle('is-on', on); x.t.setAttribute('aria-selected', String(on)); x.pane.hidden = !on; } };
+    const pick = id => {
+      for (const x of tabs) { const on = x.id === id; x.t.classList.toggle('is-on', on); x.t.setAttribute('aria-selected', String(on)); x.pane.hidden = !on; }
+      if (onPick) { try { onPick(id); } catch {} }
+    };
     pick('xhs');
     // 1031：目录页侧栏「去同步 →」落在 B 站那一页（focusSection 往上找到藏着的平台页就先切过去）
     for (const x of tabs) x.pane.lbShow = () => pick(x.id);
@@ -876,12 +911,13 @@ module.exports = function (obsidian, plugin) {
   }
   function groupSync(g, tab) {
     const s = S(), so = s.sync;
-    const { paneX, paneB } = platPanes(g);
+    let biliApi = null;
+    const { paneX, paneB } = platPanes(g, id => { if (id === 'bilibili' && biliApi) biliApi.ensureLast(); });
     sub(paneX, '同步');
     safe(tab, paneX, '收藏同步', () => tab.stops.push(plugin.renderSyncRow(paneX, { compact: true })));
     syncRows(paneX, tab);
     const bili = paneB.createDiv({ cls: 'lb-bili lb-bili-sync', attr: { 'data-section': 'sync-bili' } });
-    safe(tab, bili, 'B 站同步', () => biliSync(bili, tab));
+    safe(tab, bili, 'B 站同步', () => { biliApi = biliSync(bili, tab, { deferLoad: true }); });
     more(paneX, tab, 'sync-more', b => {
       tab.fieldCollectionFolder(b);
       tab.toggleRow(b, '登录后马上同步', '', () => so.autoAfterLogin, v => { so.autoAfterLogin = v; }, { help: '第一次扫码登录成功后就开始同步。' });
@@ -1155,7 +1191,8 @@ module.exports = function (obsidian, plugin) {
     }
     paintHints();
     if (h && h.state && !h.state().plan) h.loadPlan().then(() => { if (alive) repaint(); }).catch(() => {});
-    // 1103：功能清单（plan）一刷新这几行「现在」就跟着重画——以前只有这一页自己的改动才重画，装好了还说「没装好」
+    // 1103：功能清单（plan）或页顶「懒人安装」开关保存后，这几行下拉和「现在」跟着重画
+    onSettings(tab, () => { if (alive) repaint(); });
     if (h && typeof h.onRepaint === 'function') { const off = h.onRepaint(() => { if (alive) repaint(); }); if (tab.stops) tab.stops.push(off); }
     return repaint;
   }
@@ -1376,7 +1413,9 @@ module.exports = function (obsidian, plugin) {
         plugin.app.workspace?.trigger?.('link-brain:models-changed');
       };
     };
-    tab.loadAiTable().then(t => paint(t), e => paint(null, e));
+    let cliAlive = true;
+    if (tab.stops) tab.stops.push(() => { cliAlive = false; });
+    whenIdle().then(() => (cliAlive ? tab.loadAiTable() : null)).then(t => { if (cliAlive) paint(t); }, e => { if (cliAlive) paint(null, e); });
   }
   // 电脑端：照 Claudian 设置页「Claude Code v2.1.302 · 自动检测」那一行：图标（右下角点 = 找到了）· 名字 + 版本 · 一句 · 右边开关
   function appRows(body, tab, { guide = false, onState = null } = {}) {
