@@ -10555,7 +10555,7 @@ ${String(r.all || r.err || "").trim()}`);
           return "existing-library";
         }
         const ps = plugin.settings;
-        if (!(Array.isArray(ps.catalogCats) && ps.catalogCats.length) && !ps.catalogCatsPreset) ps.catalogCatsPreset = "none";
+        if (!(Array.isArray(ps.catalogCats) && ps.catalogCats.length) && !ps.catalogCatsPreset) ps.catalogCatsPreset = "builtin";
         if (!Array.isArray(s.selected)) s.selected = [...LIGHT];
         await save();
         const alreadyOnTab = !!(plugin.app?.setting?.activeTab && plugin.app.setting.activeTab === plugin.settingTab);
@@ -12928,7 +12928,7 @@ var DEFAULT_SETTINGS = {
   // 这一项只在第一次生成 索引.md 时用来迁移（顶部分类和原来一样），之后不再读。
   catalogCats: [],
   catalogCatsPreset: "",
-  // 1104：'none' = 新库不预设内置分类（首轮自动跑写入；后端 catalog.effective_big_cats 读）
+  // 'builtin' = 用内置通用分类（新库首轮写入）；'none' = 不预设内置分类（后端 catalog.effective_big_cats 读）
   // 10-10 索引树：索引文件（收藏库根目录相对的 .md；空 = 索引.md）。和 link_brain/indextree.index_rel 同一规则。
   indexFile: "",
   hiddenCats: [],

@@ -266,7 +266,7 @@ def test_catalog_build_fail_open_when_index_breaks(vault, monkeypatch):
     _, total, data_path = catalog.build(vault)
     data = json.loads(data_path.read_text(encoding="utf-8"))
     assert total == 1 and data["index"] is None
-    assert data["items"][0]["cats"] == ["吃的"]        # 照旧按关键词
+    assert data["items"][0]["cats"] == ["美食·做饭"]        # 照旧按关键词
 
 
 def test_settings_index_file_path(vault):

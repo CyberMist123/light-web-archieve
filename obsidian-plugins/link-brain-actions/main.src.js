@@ -295,7 +295,7 @@ const DEFAULT_SETTINGS = {
   // 目录页顶部大类筛选（空=用内置 BIG_CATS）；形如 [{name, keywords:[...]}]。10-10 起目录分类以 索引.md 为准，
   // 这一项只在第一次生成 索引.md 时用来迁移（顶部分类和原来一样），之后不再读。
   catalogCats: [],
-  catalogCatsPreset: '',   // 1104：'none' = 新库不预设内置分类（首轮自动跑写入；后端 catalog.effective_big_cats 读）
+  catalogCatsPreset: '',   // 'builtin' = 用内置通用分类（新库首轮写入）；'none' = 不预设内置分类（后端 catalog.effective_big_cats 读）
   // 10-10 索引树：索引文件（收藏库根目录相对的 .md；空 = 索引.md）。和 link_brain/indextree.index_rel 同一规则。
   indexFile: "",
   hiddenCats: [],

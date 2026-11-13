@@ -461,9 +461,9 @@ module.exports = function homeUI(obsidian, plugin) {
     let fresh = true;
     try { fresh = !(await plugin.app.vault.adapter.exists(plugin.lbPath('_archive/catalog-data.json'))); } catch { fresh = true; }
     if (!fresh) { await save(); return 'existing-library'; }   // 老库（作者本机）：只记一笔，选择不动
-    // 1104（审查 10，作者定）：新库不预设内置的那套分类（是作者个人的），内容先进「未归类」；老库没有这个键，照旧
+    // 1113（作者定「换通用」）：内置 BIG_CATS 已换成中性通用分类，新库默认启用通用预设（0 篇命中的大类不在顶栏显示）；老库已有 索引.md 不受影响
     const ps = plugin.settings;
-    if (!(Array.isArray(ps.catalogCats) && ps.catalogCats.length) && !ps.catalogCatsPreset) ps.catalogCatsPreset = 'none';
+    if (!(Array.isArray(ps.catalogCats) && ps.catalogCats.length) && !ps.catalogCatsPreset) ps.catalogCatsPreset = 'builtin';
     if (!Array.isArray(s.selected)) s.selected = [...LIGHT];
     await save();
     // 1103 作者：全自动、不要「开始」——直接把人带到「懒人安装」卡片（上面能边跑边改选项，下面是进度）；已经开着就不重画（别冲掉正在填的）

@@ -156,10 +156,10 @@ DEFAULTS: dict[str, Any] = {
     # topK = 送进作答模型的最少篇数；实际篇数按 totalCharLimit 动态（每篇约 700 字，最多 20）。
     "retrieval": {"totalCharLimit": 8000, "fragChars": 800, "topK": 8, "queryExpand": True},
     # 目录页顶部的大类筛选（catalog.py 读；空=看 catalogCatsPreset）。
-    # 形如 [{"name": "人机恋", "keywords": ["人机恋","ai伴侣"]}, ...]
+    # 形如 [{"name": "美食·做饭", "keywords": ["美食","菜谱"]}, ...]
     "catalogCats": [],
-    # 1104：catalogCats 为空时用不用内置 BIG_CATS（作者个人分类）。"none" = 不预设分类，内容进未归类（新库首轮由插件写）；
-    # 空 / 其他值 = 用内置（老库照旧——插件默认设置里 catalogCats 就是 []，老用户的 data.json 普遍存着空列表，不能拿它当「不要分类」）。
+    # catalogCats 为空时用不用内置通用 BIG_CATS。"none" = 不预设分类，内容进未归类；
+    # 空 / "builtin" / 其他值 = 用内置通用分类（老库已有 索引.md 不受影响）。
     "catalogCatsPreset": "",
     "hiddenCats": [],
     "downloads": {"folder": str(Path.home() / "Downloads"), "waitMinutes": 5},

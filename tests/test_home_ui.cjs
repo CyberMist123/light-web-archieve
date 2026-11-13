@@ -209,8 +209,8 @@ const PLAN = { ok: true, components: [
     assert.equal(await h2.firstRun(), 'started');
     assert.deepEqual(r.settings.setup.selected, ['core', 'reader', 'ocr'], '新库：轻量版');
     assert.match(told[0], /正在自动安装并同步：进度在设置页「懒人安装」/);   // 1103：全自动，直接带到懒人安装卡片
-    // 1104（审查 10）：新库不预设内置分类；老库不写这个键
-    assert.equal(r.settings.catalogCatsPreset, 'none');
+    // 1113：新库启用内置通用分类预设；老库不写这个键
+    assert.equal(r.settings.catalogCatsPreset, 'builtin');
     assert.equal(q.settings.catalogCatsPreset, undefined);
   }
 

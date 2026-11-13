@@ -23,10 +23,10 @@ assert.ok(rn[0].includes('rednote.com/discovery/item/6aa'));
 assert.ok(rn[0].includes('xsec_token=T1')&&rn[0].includes('xsec_source=pc_feed'));
 assert.ok(!rn[0].includes('source=web')&&!rn[0].includes('xhsshare')&&!rn[0].includes('shareRedId'));
 // 大类文本 <-> 数组
-const cats=Plugin.parseCatsText('人机恋: 人机恋, AI伴侣\n吃的：菜, 饭');
-assert.equal(cats.length,2);assert.equal(cats[0].name,'人机恋');assert.equal(cats[0].keywords.join(','),'人机恋,ai伴侣');
+const cats=Plugin.parseCatsText('美食: 家常菜, AI食谱\n吃的：菜, 饭');
+assert.equal(cats.length,2);assert.equal(cats[0].name,'美食');assert.equal(cats[0].keywords.join(','),'家常菜,ai食谱');
 assert.equal(cats[1].keywords.join(','),'菜,饭');  // 中文冒号也认
-assert.equal(Plugin.serializeCats(cats),'人机恋: 人机恋, ai伴侣\n吃的: 菜, 饭');
+assert.equal(Plugin.serializeCats(cats),'美食: 家常菜, ai食谱\n吃的: 菜, 饭');
 (async()=>{
   const plugin=new Plugin();const calls=[];
   plugin.run=async args=>{calls.push(args);return {stdout:JSON.stringify({items:[{status:'hit',visible_note:'Web/Xiaohongshu/已归档.md'}]})};};
