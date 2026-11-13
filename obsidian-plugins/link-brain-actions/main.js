@@ -10356,9 +10356,16 @@ ${String(r.all || r.err || "").trim()}`);
         st.run.state = "done";
         repaint();
         const res = st.run.result;
+        const goCatalog = () => {
+          try {
+            plugin.app.setting?.close?.();
+          } catch {
+          }
+          plugin.openLibraryPage?.("catalog");
+        };
         if (!quiet) {
           const kind = resultKind(res.code);
-          const actions = kind === "account" ? [{ label: "去扫码 / 验证", run: () => plugin.openSetupPage?.("status") }] : kind === "reader" ? [{ label: "重试", run: () => runAll() }] : res.noResult ? [{ label: "打开日志", run: () => plugin.openActionLog?.() }] : null;
+          const actions = kind === "account" ? [{ label: "去扫码 / 验证", run: () => plugin.openSetupPage?.("status") }] : kind === "reader" ? [{ label: "重试", run: () => runAll() }] : res.noResult ? [{ label: "打开日志", run: () => plugin.openActionLog?.() }] : res.ok && res.synced ? [{ label: "去看收藏", run: goCatalog }] : null;
           plugin.notify(res.message || (res.ok ? "都跑完了" : "没跑完"), { kind: res.ok ? "ok" : kind ? "warn" : "error", ms: kind && !res.ok ? 0 : void 0, actions });
         }
         loadPlan(true).catch(() => {
@@ -10814,11 +10821,22 @@ ${String(r.all || r.err || "").trim()}`);
             const label = (FEATURE_TEXT[run.install.component] || {}).name || run.install.component || "";
             runBox.createDiv({ cls: "setting-item-description", text: "正在装 " + label + "：" + (pv ? pv.text : "") });
           }
+          const goCatalog = () => {
+            try {
+              plugin.app.setting?.close?.();
+            } catch {
+            }
+            plugin.openLibraryPage?.("catalog");
+          };
           if (brief && run.result) {
             const line = runBox.createDiv({ cls: "lb-run-result" + (run.result.ok ? " is-done" : " is-failed"), text: briefResult(run.result) });
             if (!run.result.ok && onDetails) line.createEl("button", { cls: "lb-link", text: "详情在「06 修复」" }).onclick = () => onDetails();
+            else if (run.result.ok && run.result.synced) line.createEl("button", { cls: "lb-link", text: "去看收藏 →" }).onclick = goCatalog;
           } else if (run.result && run.result.noResult) failBox(runBox, "一键装好 / 跑完", { message: run.result.detail || "" }, () => runAll()).createEl("button", { cls: "lb-link", text: "打开日志" }).onclick = () => plugin.openActionLog?.();
-          else if (run.result) runBox.createDiv({ cls: "lb-run-result" + (run.result.ok ? " is-done" : " is-failed"), text: run.result.message || "" });
+          else if (run.result) {
+            const line = runBox.createDiv({ cls: "lb-run-result" + (run.result.ok ? " is-done" : " is-failed"), text: run.result.message || "" });
+            if (run.result.ok && run.result.synced) line.createEl("button", { cls: "lb-link", text: "去看收藏 →" }).onclick = goCatalog;
+          }
         };
         painters.add(paintRun);
         paintRun();
@@ -17593,7 +17611,7 @@ var LinkBrainSettingTab = class extends PluginSettingTab {
     };
     const det = c.createDiv({ cls: "lb-cats", attr: { "data-section": "index" } });
     const row = new Setting(det).setName("编辑索引");
-    this.help(row, `目录顶部的分类 = ${file()} 的第一级；改完保存，几秒后目录就换新。`);
+    this.help(row, `目录页「分类」下拉里的分类 = ${file()} 的第一级；改完保存，几秒后目录就换新。`);
     row.settingEl.addClass("lb-cats-actions");
     this.help(row, "一行一个分类，往里缩进 = 下一级；「名字：标签1, 标签2」= 收带这些标签的笔记，只写名字 = 拿名字当标签。");
     this.link(row, `打开 ${file()}`, () => call("openIndexFile"), "在 Obsidian 里打开索引文件直接改");

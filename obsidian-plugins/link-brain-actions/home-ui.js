@@ -309,11 +309,13 @@ module.exports = function homeUI(obsidian, plugin) {
     st.run.state = 'done';
     repaint();
     const res = st.run.result;
+    const goCatalog = () => { try { plugin.app.setting?.close?.(); } catch {} plugin.openLibraryPage?.('catalog'); };
     if (!quiet) {
       const kind = resultKind(res.code);
       const actions = kind === 'account' ? [{ label: '去扫码 / 验证', run: () => plugin.openSetupPage?.('status') }]
         : kind === 'reader' ? [{ label: '重试', run: () => runAll() }]
-        : res.noResult ? [{ label: '打开日志', run: () => plugin.openActionLog?.() }] : null;
+        : res.noResult ? [{ label: '打开日志', run: () => plugin.openActionLog?.() }]
+        : (res.ok && res.synced) ? [{ label: '去看收藏', run: goCatalog }] : null;
       // 1105（虚拟机截图 26 / 27）：「装好了，还没同步」是成功，不该常驻（以前 kind 一有就 ms:0，盖住设置页导航 40 分钟）；
       // 只有真要人处理（没成）的才常驻到点掉
       plugin.notify(res.message || (res.ok ? '都跑完了' : '没跑完'), { kind: res.ok ? 'ok' : kind ? 'warn' : 'error', ms: kind && !res.ok ? 0 : undefined, actions });
@@ -692,12 +694,17 @@ module.exports = function homeUI(obsidian, plugin) {
         const label = (FEATURE_TEXT[run.install.component] || {}).name || run.install.component || '';
         runBox.createDiv({ cls: 'setting-item-description', text: '正在装 ' + label + '：' + (pv ? pv.text : '') });
       }
+      const goCatalog = () => { try { plugin.app.setting?.close?.(); } catch {} plugin.openLibraryPage?.('catalog'); };
       if (brief && run.result) {
         // 1103 作者：卡片上只留一句结果；哪几步没成、要你做什么，在「06 修复」（和那里的「当前状态」同一份）
         const line = runBox.createDiv({ cls: 'lb-run-result' + (run.result.ok ? ' is-done' : ' is-failed'), text: briefResult(run.result) });
         if (!run.result.ok && onDetails) line.createEl('button', { cls: 'lb-link', text: '详情在「06 修复」' }).onclick = () => onDetails();
+        else if (run.result.ok && run.result.synced) line.createEl('button', { cls: 'lb-link', text: '去看收藏 →' }).onclick = goCatalog;
       } else if (run.result && run.result.noResult) failBox(runBox, '一键装好 / 跑完', { message: run.result.detail || '' }, () => runAll()).createEl('button', { cls: 'lb-link', text: '打开日志' }).onclick = () => plugin.openActionLog?.();
-      else if (run.result) runBox.createDiv({ cls: 'lb-run-result' + (run.result.ok ? ' is-done' : ' is-failed'), text: run.result.message || '' });
+      else if (run.result) {
+        const line = runBox.createDiv({ cls: 'lb-run-result' + (run.result.ok ? ' is-done' : ' is-failed'), text: run.result.message || '' });
+        if (run.result.ok && run.result.synced) line.createEl('button', { cls: 'lb-link', text: '去看收藏 →' }).onclick = goCatalog;
+      }
     };
     painters.add(paintRun);
     paintRun();

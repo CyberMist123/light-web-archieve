@@ -82,7 +82,8 @@ const pickMenu = (P, re) => { const b = P.menuItems().find(x => re.test(x.textCo
     assert.equal(P.$('.lbc-wiki'), null);
     P.$('.lb-manage').onclick(ev()); await tick(5); pickMenu(P, /^索引编辑$/);
     assert.ok(P.$('.lbc-wrap').classList.contains('is-indexview'));
-    assert.ok(P.$('.lbi-wiki-open'), '「咖啡」后面能打开它的 wiki');
+    assert.equal(P.$('.lbi-wiki-open'), null, '1113：索引编辑去掉鸡肋分类 wiki');
+    assert.equal(P.$('.lbi-wiki-mark'), null, '1113：不再显示分类后面的小 wiki 标');
     P.$('.lbi-tools .lbi-exit').onclick(ev());
     assert.ok(!P.$('.lbc-wrap').classList.contains('is-indexview'), '退出索引编辑 = 回收藏墙');
     P.cat('未归类').onclick();

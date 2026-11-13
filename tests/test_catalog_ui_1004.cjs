@@ -157,8 +157,9 @@ const ymd = d => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), St
   const tmRow = k => tm().querySelectorAll('.lbc-tm-row').find(r => r.querySelector('.lbc-tm-label').textContent === k);
   assert.deepEqual(tmRow('时间').querySelectorAll('.lbc-chip').map(b => b.textContent), ['全部', '今天', '7 天', '30 天', '自定义']);
   assert.deepEqual([...tmRow('排序').querySelectorAll('.lbc-menu-item.is-on'), ...tmRow('时间').querySelectorAll('.lbc-menu-item.is-on')].map(b => b.textContent), ['最近导入', '全部']);
-  // 1027b：同一个弹层里还能按分类筛（主题行只在有主题时出）
-  assert.equal(tmRow('分类').querySelector('.lbc-chip').textContent, '不限');
+  // 1113 方案 A：分类回到控制行独立的「分类 ▾」下拉，时间菜单只管排序 / 时间（和有星标主题时的主题）
+  assert.equal(tmRow('分类'), undefined);
+  assert.ok($('.lbc-catpick'));
   assert.equal(tm().querySelectorAll('.lbc-chip').find(b => b.textContent === '全部').getAttribute('aria-checked'), 'true');
   assert.equal(tm().querySelector('.lbc-range').hidden, true, '没选自定义时不露起止');
   pick('7 天').onclick(ev);

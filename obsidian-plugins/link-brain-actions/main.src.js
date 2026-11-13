@@ -3650,7 +3650,7 @@ class LinkBrainSettingTab extends PluginSettingTab {
     };
     const det = c.createDiv({ cls: 'lb-cats', attr: { 'data-section': 'index' } });
     const row = new Setting(det).setName('编辑索引');
-    this.help(row, `目录顶部的分类 = ${file()} 的第一级；改完保存，几秒后目录就换新。`);
+    this.help(row, `目录页「分类」下拉里的分类 = ${file()} 的第一级；改完保存，几秒后目录就换新。`);
     row.settingEl.addClass('lb-cats-actions');
     this.help(row, '一行一个分类，往里缩进 = 下一级；「名字：标签1, 标签2」= 收带这些标签的笔记，只写名字 = 拿名字当标签。');
     this.link(row, `打开 ${file()}`, () => call('openIndexFile'), '在 Obsidian 里打开索引文件直接改');

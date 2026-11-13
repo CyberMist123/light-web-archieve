@@ -48,8 +48,9 @@ STATE_NAME = "index-state.json"
 HISTORY_DIR = "index-history"
 HISTORY_KEEP = 30
 UNCLASSIFIED = "未归类"
+DEFAULT_ALBUMS = frozenset({"默认收藏夹", "默认", "我的收藏", "收藏夹", "稍后再看"})
 FORMAT_VERSION = 1
-CODE_VERSION = "1015.1"     # 解析 / 归类规则一变就改它：index-data.json 不再「没变化」短路
+CODE_VERSION = "1113.1"     # 解析 / 归类规则一变就改它：index-data.json 不再「没变化」短路
 LOCK = "index-build"
 SEP = "/"
 NAME_MAX = 60
@@ -650,6 +651,18 @@ def _item_infos(items: list[dict[str, Any]], matcher: Matcher) -> list[tuple[str
     return out
 
 
+def clean_albums(raw: Any) -> list[str]:
+    """过滤掉没有主题含义的默认收藏夹名，保留用户自己建的专辑 / B 站收藏夹名。"""
+    if not isinstance(raw, (list, tuple)):
+        return []
+    out: list[str] = []
+    for a in raw:
+        s = " ".join(str(a or "").split()).strip()
+        if s and s not in DEFAULT_ALBUMS and s not in out:
+            out.append(s)
+    return out
+
+
 def name_pattern(name: str) -> re.Pattern | None:
     """只写名字的节点按标题兜底：中文照子串找；名字两头是英文字母 / 数字的要整词（「AI」不算「Daily」「Thailand」里的 ai）。"""
     k = key(name)
@@ -665,10 +678,12 @@ def classify(parsed: Parsed | list[Node], items: list[dict[str, Any]], matcher: 
     """每个节点收哪些篇。三层，后面的压过前面的：
     1. 规则：用户写了标签的节点按标签收（永远算）；只写名字的节点按名字找标签 / 标题——只对**还没有 AI 结果**的篇（新收的还没判）；
     2. AI 按内容（ai：{篇: [节点路径]}，有结果的篇不再按名字字面找，免得「AI/ai功能/游戏」把所有游戏攻略都收走）；
-    3. 用户手动改的（overrides：{篇: {only | add | remove}}）。"""
+    3. 用户手动改的（overrides：{篇: {only | add | remove}}）；
+    4. 兜底：上面都没收进去（即将落入「未归类」）且没有 AI / 手动记录的篇，按非默认收藏夹 / 专辑名（albums）匹配节点。"""
     roots = parsed.roots if isinstance(parsed, Parsed) else parsed
     matcher = matcher or Matcher()
     ai = ai or {}
+    ov_map = overrides or {}
     infos = _item_infos(items, matcher)
     order = {iid: i for i, (iid, _, _) in enumerate(infos)}
     by_tag: dict[str, set[str]] = {}
@@ -710,7 +725,7 @@ def classify(parsed: Parsed | list[Node], items: list[dict[str, Any]], matcher: 
             n = by_path.get(p)
             if n is not None:
                 own[id(n)].add(iid)
-    for iid, ov in (overrides or {}).items():
+    for iid, ov in ov_map.items():
         if iid not in order or not isinstance(ov, dict):
             continue
         if isinstance(ov.get("only"), list):
@@ -744,6 +759,42 @@ def classify(parsed: Parsed | list[Node], items: list[dict[str, Any]], matcher: 
 
     for r in roots:
         visit(r)
+
+    # 1113 兜底：标签 / 标题 / AI / 手动都没收进去的笔记，看用户自建的 B 站收藏夹名 / 小红书专辑名能不能对上节点
+    item_albs: list[tuple[str, list[str]]] = []
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        iid = str(it.get("id") or "")
+        if not iid or iid in hit_any or iid in ai or iid in ov_map or iid not in order:
+            continue
+        albs = clean_albums(it.get("albums"))
+        if albs:
+            item_albs.append((iid, albs))
+    if item_albs and all_nodes:
+        node_specs: list[tuple[Node, set[str], list[re.Pattern], str]] = []
+        for node in all_nodes:
+            parts = [p for p in re.split(r"[·・/／\s]+", node.name) if len(key(p)) >= 2]
+            terms = [node.name] + parts + list(node.hints) + (list(node.tags) if node.explicit else [])
+            nkeys = {k for k in (matcher.tag(t) for t in terms) if k}
+            npats = [p for p in (name_pattern(t) for t in terms if len(key(t)) >= 2) if p is not None]
+            node_specs.append((node, nkeys, npats, key(node.name)))
+        rescued = False
+        for iid, albs in item_albs:
+            akeys = matcher.item_keys(albs)
+            ak_texts = [key(a) for a in albs if key(a)]
+            apats = [p for p in (name_pattern(a) for a in albs if len(key(a)) >= 2) if p is not None]
+            for node, nkeys, npats, ntitle in node_specs:
+                if (akeys & nkeys
+                        or any(p.search(at) for p in npats for at in ak_texts)
+                        or (ntitle and any(p.search(ntitle) for p in apats))):
+                    own[id(node)].add(iid)
+                    rescued = True
+        if rescued:
+            hit_any.clear()
+            for r in roots:
+                visit(r)
+
     unclassified = [iid for iid, _, _ in infos if iid not in hit_any]
     return Result(own=own, total=total, order=order, unclassified=unclassified, hit_any=hit_any)
 
@@ -795,6 +846,7 @@ def migrate_text(items: list[dict[str, Any]], big_cats: list[tuple[str, tuple[st
             t = str(t).strip().lstrip("#").strip()
             if t:
                 raw_count[t] += 1
+    all_item_keys = {k for t in raw_count for k in (matcher.tag(t),) if k}
     lines = [guide_block().rstrip("\n"), MIGRATED_NOTE, ""]
     for name, kws in big_cats:
         name = clean_name(str(name).replace(":", "·").replace("：", "·").replace(",", "·").replace("，", "·")
@@ -824,7 +876,10 @@ def migrate_text(items: list[dict[str, Any]], big_cats: list[tuple[str, tuple[st
             best = min(cnt.items(), key=lambda kv: (-kv[1], kv[0]))[0]
             keep.append(best)
             uncovered = {iid for iid in uncovered if best not in members[iid]}
-        tags = [by_key[k] for k in keep if k in by_key] or [k for k in kws][:12]
+        kept = [by_key[k] for k in keep if k in by_key]
+        other_keys = all_item_keys - set(by_key)
+        seeds = [k for k in kws if len(k) >= 2 and matcher.tag(k) not in other_keys]
+        tags = (kept + seeds)[:18] if kept else [k for k in kws][:12]
         tags = list(dict.fromkeys(x for x in (tag_text(t) for t in tags) if x))
         lines.append(f"- {name}：" + ", ".join(tags) if tags else f"- {name}")
     return "\n".join(lines).rstrip("\n") + "\n"

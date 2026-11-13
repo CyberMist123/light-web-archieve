@@ -132,13 +132,21 @@ def _summary(it: dict[str, Any], limit: int = 150) -> str:
 
 
 def item_sig(it: dict[str, Any]) -> str:
-    return _h(str(it.get("title") or "")[:80], [str(t) for t in (it.get("tags") or [])][:12], _summary(it))
+    from .indextree import clean_albums
+    albs = clean_albums(it.get("albums"))[:4]
+    title = str(it.get("title") or "")[:80]
+    tags = [str(t) for t in (it.get("tags") or [])][:12]
+    summ = _summary(it)
+    return _h(title, tags, summ, albs) if albs else _h(title, tags, summ)
 
 
 def item_line(n: int, it: dict[str, Any], summary: int = 150) -> str:
+    from .indextree import clean_albums
     tags = "、".join(str(t).strip().lstrip("#") for t in (it.get("tags") or [])[:8] if str(t).strip())
+    albs = "、".join(clean_albums(it.get("albums"))[:4])
     title = " ".join(str(it.get("title") or "（无标题）").split())[:60]
-    return f"{n}. {title}｜标签：{tags or '无'}｜{_summary(it, summary) or '（没有概要）'}"
+    alb_part = f"｜收藏夹：{albs}" if albs else ""
+    return f"{n}. {title}｜标签：{tags or '无'}{alb_part}｜{_summary(it, summary) or '（没有概要）'}"
 
 
 def node_sig(n) -> str:

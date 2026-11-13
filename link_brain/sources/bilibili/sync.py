@@ -1062,6 +1062,10 @@ def _persist(out: dict[str, Any]) -> None:
     try:
         from ...catalog import ensure_fresh
         ensure_fresh(wait_s=120)
+        if (out.get("counts") or {}).get("downloaded"):
+            from ... import indextree
+            vroot = storage.vault_root()
+            indextree.maybe_classify(vroot, indextree.load(vroot, fresh=False))
     except Exception as exc:  # noqa: BLE001
         print(f"[bilibili sync] 目录没重建：{errtext(exc)}", file=sys.stderr)
 

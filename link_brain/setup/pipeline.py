@@ -513,8 +513,17 @@ def _steps(emit: Emit, sel: list[str], stages: list[dict[str, Any]], state: dict
         if rc == 5:
             blocked_why = blocked_why or "小红书要你处理（验证 / 登录）"
             blocked_code = blocked_code or "NEEDS_HUMAN"
-    step("catalog", ["catalog"])
+    cat_rc = step("catalog", ["catalog"])
     sel = cur_sel(sel)
+    if cat_rc == 0 and not login_wait and not reader_down and not blocked_why and (_ai_on(sel, "summaryAI") or _ai_on(sel, "embedAI")):
+        try:
+            from .. import catalog as _cat_mod, indextree as _idx_mod
+            if (storage.archive_root() / _idx_mod.DATA_NAME).is_file():
+                cu = _idx_mod.catch_up(storage.vault_root())
+                if (cu.get("topics") or {}).get("fetched") or (cu.get("draft") or {}).get("ok") or (cu.get("classify") or {}).get("ok"):
+                    _cat_mod.ensure_fresh(wait_s=60)
+        except Exception:  # noqa: BLE001 - AI 补分类失败不挡首次安装成功
+            pass
     if _ai_on(sel, "embedAI"):
         step("embed", ["embed"])
     else:

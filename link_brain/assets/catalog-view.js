@@ -111,7 +111,7 @@ ${LB.brandCss('.lbc-title', '.lbc-engr')}
 .lbc-cats button.lbc-cat.is-active{color:var(--c-ink);font-weight:600;}
 .lbc-cats button.lbc-cat.is-active::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2.5px;background:var(--c-ink);}
 /* 10-10 索引树：选中一个大类时下面一行它的二级小标签（带篇数），细线胶囊小字；更深一级（索引图里点的）多一个带 ✕ 的小尾巴 */
-.lbc-subcats{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px;overflow:visible;margin:8px 0 0;padding:0;font-family:var(--f-serif);}
+.lbc-subcats{display:flex;align-items:center;justify-content:flex-start;flex-wrap:wrap;gap:8px;overflow:visible;margin:4px 0 0;padding:2px 0 10px 42px;font-family:var(--f-serif);}
 .lbc-subcats button.lbc-subcat{flex:none;display:inline-flex;align-items:baseline;gap:5px;height:auto!important;padding:3px 12px!important;border:1px solid var(--c-line)!important;border-radius:999px!important;background:transparent!important;box-shadow:none!important;color:var(--c-muted);font:13px/1.6 var(--f-serif);cursor:pointer;transition:color .12s,border-color .12s;}
 .lbc-subcats button.lbc-subcat:hover{color:var(--c-ink);border-color:var(--c-ink)!important;}
 .lbc-subcats button.lbc-subcat.is-active{color:var(--c-ink);border-color:var(--c-ink)!important;font-weight:600;}
@@ -124,7 +124,7 @@ ${LB.brandCss('.lbc-title', '.lbc-engr')}
 .lbc-ctl-r{gap:10px;margin-left:auto;}
 .lbc-scope{display:contents;}
 /* Tag / 平台下拉的小箭头用 CSS 画（不用 ▾ 字符：首开时找后备字体要多排版 10ms） */
-.lbc-wrap .lbc-ctl button.lbc-tagpick::after,.lbc-wrap .lbc-ctl button.lbc-platpick::after,.lbc-wrap .lbc-ctl button.lbc-fold-btn::after,.lbc-wrap .lbc-ctl button.lbc-albpick::after{content:"";width:5px;height:5px;margin:0 2px 3px 7px;border-right:1.4px solid currentColor;border-bottom:1.4px solid currentColor;transform:rotate(45deg);}
+.lbc-wrap .lbc-ctl button.lbc-catpick::after,.lbc-wrap .lbc-ctl button.lbc-tagpick::after,.lbc-wrap .lbc-ctl button.lbc-platpick::after,.lbc-wrap .lbc-ctl button.lbc-fold-btn::after,.lbc-wrap .lbc-ctl button.lbc-albpick::after{content:"";width:5px;height:5px;margin:0 2px 3px 7px;border-right:1.4px solid currentColor;border-bottom:1.4px solid currentColor;transform:rotate(45deg);}
 .lbc-ctl-sep{flex:none;width:1px;height:16px;background:var(--c-line);margin:0 -8px;}
 .lbc-wrap .lbc-ctl button.lbc-cat,.lbc-wrap .lbc-ctl button.lbc-pick{position:relative;flex:none;height:var(--ctl-h)!important;display:inline-flex;align-items:center;padding:0!important;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;color:var(--c-muted);font:15.5px/1 var(--f-serif);font-weight:400;cursor:pointer;white-space:nowrap;transition:color .15s;}
 .lbc-wrap .lbc-ctl button.lbc-cat:hover,.lbc-wrap .lbc-ctl button.lbc-pick:hover{color:var(--c-ink);}
@@ -279,6 +279,9 @@ ${LB.brandCss('.lbc-title', '.lbc-engr')}
 .lbc-sy-row.is-tot{border-top:1px solid var(--c-ink);}
 .lbc-sy-row.is-tot b{font-size:24px;}
 .lbc-sy-row.is-tot b.is-none{color:var(--c-muted);font-weight:400;}
+.lbc-wrap button.lbc-sy-row.lbc-sy-link{width:100%!important;height:auto!important;margin:0!important;padding:10px 0!important;border:0!important;border-top:1px solid var(--c-line)!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;display:flex!important;justify-content:space-between;align-items:baseline;cursor:pointer;text-align:left;}
+.lbc-wrap button.lbc-sy-row.lbc-sy-link b::after{content:" →";font-style:normal;font-weight:400;color:var(--c-muted);}
+.lbc-wrap button.lbc-sy-row.lbc-sy-link:hover>span,.lbc-wrap button.lbc-sy-row.lbc-sy-link:hover b::after{color:var(--c-ink);}
 .lbc-figs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px 20px;}
 /* 1023：大数跟边栏宽走（4 位数也塞得进 1/4 列），兜底不溢出到隔壁 */
 .lbc-fig-n{font:500 clamp(20px,calc(10cqi - 6px),48px)/.95 var(--f-latin);color:var(--c-ink);font-variant-numeric:lining-nums tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:clip;min-width:0;}
@@ -1565,11 +1568,20 @@ function tagCounts() {
 }
 function pickType(k) { mediaFilter = mediaFilter === k ? '' : k; leaveSideViews(); renderCatBar(); render(); scrollToResults(); }
 function pickTag(t) { activeTag = t; leaveSideViews(); renderCatBar(); render(); scrollToResults(); }
-function pickPlat(p) { activePlat = p; if (!/^(xhs|xiaohongshu)$/.test(p) && (mediaFilter === 'image' || mediaFilter === 'video')) mediaFilter = ''; if (p && !/^(xhs|xiaohongshu)$/.test(p) && mediaFilter === 'attachment') mediaFilter = ''; if (activeAlbum && !items.some(it => (!p || platOf(it) === p) && Array.isArray(it.albums) && it.albums.includes(activeAlbum))) activeAlbum = ''; leaveSideViews(); renderCatBar(); render(); scrollToResults(); }
+function pickPlat(p) {
+  activePlat = p;
+  if (!/^(xhs|xiaohongshu)$/.test(p) && (mediaFilter === 'image' || mediaFilter === 'video')) mediaFilter = '';
+  if (p && !/^(xhs|xiaohongshu)$/.test(p) && mediaFilter === 'attachment') mediaFilter = '';
+  if (activeAlbum && !items.some(it => (!p || platOf(it) === p) && Array.isArray(it.albums) && it.albums.includes(activeAlbum))) activeAlbum = '';
+  if (/^(bili|bilibili|bv)$/.test(p) && sidePlat !== 'bili') { sidePlat = 'bili'; sideApi?.paintPlat?.(); }
+  else if (/^(xhs|xiaohongshu)$/.test(p) && sidePlat !== 'xhs') { sidePlat = 'xhs'; sideApi?.paintPlat?.(); }
+  leaveSideViews(); renderCatBar(); render(); scrollToResults();
+}
+function pickCat(c) { activeCat = c || ''; activeFacets = []; leaveSideViews(); renderCatBar(); render(); scrollToResults(); }
 // 最近导入全部 / 索引编辑 不是「结果」视图：在那里改了筛选就回到瀑布流看结果（筛选本身不动）
 function leaveSideViews() { indexView = false; if (viewMode === 'recent') viewMode = 'grid'; }
 function pickScope(key) {
-  if (key === '') { activeCat = ''; activeTag = ''; activeAlbum = ''; }
+  if (key === '') { activeCat = ''; activeFacets = []; activeTag = ''; activeAlbum = ''; }
   setScope(scopeOf() === key ? '' : key);
   topicAdding = false; topicArmed = '';
   leaveSideViews();
@@ -1608,7 +1620,7 @@ function renderScope() {
     b.onclick = click || (() => pickScope(key));
     return b;
   };
-  mk('', '全部', items.length, !starredPage && cur === '', starredPage ? () => LB.openPage('catalog') : null);
+  mk('', '全部', items.length, !starredPage && cur === '' && !activeCat, starredPage ? () => LB.openPage('catalog') : null);
   mk('today', '今日新增', nToday, cur === 'today');
   // X17：「已收藏」就地筛选（星标页上它是当前页，点它回目录）
   mk('star', '已收藏', nStar, starredPage ? cur === '' : cur === 'star', starredPage ? () => LB.openPage('catalog') : null);
@@ -1637,6 +1649,29 @@ function renderScope() {
   // 1026 类型（一组，组内单选、和范围叠加）；1028 起是自己的一块（「类型」），不再用细竖线隔
   // 1031 作者：有两个以上平台（B 站进来了）时，「图文 / 视频」换成一个来源下拉；图文 / 视频只在小红书里分（B 站全是视频），
   // 选了小红书才跟出来；附件也只有小红书有，照旧放最后
+  // 1113 作者拍板方案 A：保持单行顶栏，在控制行放一颗同款「分类 ▾」（选中时显示分类名 + 墨色底线，左侧「全部」取消伪高亮；末尾可直进整理分类）
+  const hiddenCats = provider()?.settings?.hiddenCats || [];
+  const catRows = idx
+    ? [
+        ...idx.roots.map(p => idxByPath.get(p)).filter(n => n && n.count && !hiddenCats.includes(n.name))
+          .map(n => ({ path: n.path, name: n.name, count: n.count, on: activeCat === n.path || activeCat.startsWith(n.path + '/') })),
+        ...((idx.unclassified?.count || 0) > 0 ? [{ path: UNC, name: UNC_LABEL, count: idx.unclassified.count, on: activeCat === UNC }] : []),
+      ]
+    : (data.cats_order || []).filter(c => !hiddenCats.includes(c))
+        .map(c => ({ path: c, name: c, count: items.filter(it => (it.cats || []).includes(c)).length, on: activeCat === c }))
+        .filter(n => n.count > 0);
+  const catChoices = catRows.length || activeCat ? [
+    { title: '全部', checked: !activeCat, onClick: () => pickCat('') },
+    ...catRows.map(n => ({ title: `${n.name}（${n.count}）`, checked: n.on, onClick: () => pickCat(n.on ? '' : n.path) })),
+  ] : [];
+  if (!starredPage && (catChoices.length || (!mobile && idx))) {
+    const cchip = typesBox.createEl('button', { cls: 'lbc-pick lbc-catpick' + (activeCat ? ' is-active' : ''), text: activeCat ? catLabel(activeCat) : '分类' });
+    cchip.type = 'button'; cchip.dataset.scope = 'cat'; cchip.setAttribute('aria-pressed', String(!!activeCat));
+    cchip.onclick = () => chipMenu('分类', [
+      ...(catChoices.length ? catChoices : [{ title: '全部', checked: !activeCat, onClick: () => pickCat('') }]),
+      ...(!mobile ? [{ title: '整理分类…', checked: false, onClick: () => openIndexEditor() }] : []),
+    ], cchip);
+  }
   const platsTab = platCounts();
   const typeTab = (k, label, n, on, onclick, extra = '') => {
     const b = typesBox.createEl('button', { cls: 'lbc-cat lbc-type-tab' + extra + (on ? ' is-active' : ''), text: label });
@@ -1713,7 +1748,7 @@ function renderScope() {
   }
   // 1101 作者「半栏时保持一行」：再放不下，来源 / 视频 / 文件 / 专辑收成一颗「筛选 ▾」（.is-fold-2 才露出来）；选了什么就写在按钮上
   {
-    const on = [activePlat ? platLabel(activePlat) : '', mediaFilter ? TYPE_LABEL[mediaFilter] : '', activeAlbum ? '专辑：' + activeAlbum : ''].filter(Boolean);
+    const on = [activeCat ? catLabel(activeCat) : '', activePlat ? platLabel(activePlat) : '', mediaFilter ? TYPE_LABEL[mediaFilter] : '', activeAlbum ? '专辑：' + activeAlbum : ''].filter(Boolean);
     const ff = typesBox.createEl('button', { cls: 'lbc-pick lbc-fold-btn lbc-filters-fold' + (on.length ? ' is-active' : ''), text: on.length ? on.join(' · ') : '筛选' });
     ff.type = 'button'; ff.dataset.scope = 'filter-fold';
     ff.onclick = () => {
@@ -1723,11 +1758,12 @@ function renderScope() {
         const row = menu.createEl('div', { cls: 'lbc-tm-row' }); row.createEl('span', { cls: 'lbc-tm-label', text: label });
         const chips = row.createEl('div', { cls: 'lbc-chips' }); chips.setAttribute('role', 'group');
         for (const it of list) {
-          const b = chips.createEl('button', { cls: 'lbc-menu-item lbc-chip' + (it.checked ? ' is-on' : ''), text: it.title });
+          const b = chips.createEl('button', { cls: 'lbc-menu-item lbc-chip' + (it.checked ? ' is-on' : ''), text: String(it.title).replace(/（(\d+)）$/, ' $1') });
           b.type = 'button'; b.setAttribute('role', 'menuitemradio'); b.setAttribute('aria-checked', String(!!it.checked));
           b.onclick = ev => { ev?.stopPropagation?.(); close(); it.onClick(); };
         }
       };
+      if (catChoices.length) rowOf('分类', [...catChoices, ...(!mobile ? [{ title: '整理分类…', checked: false, onClick: () => openIndexEditor() }] : [])]);
       if (platsTab.length > 1) rowOf('来源', [{ title: '全部来源', checked: !activePlat, onClick: () => pickPlat('') },
         ...platsTab.map(([pl]) => ({ title: platLabel(pl), checked: pl === activePlat, onClick: () => pickPlat(pl) }))]);
       rowOf('类型', [...typesBox.querySelectorAll('.lbc-type-tab')].map(b => ({ title: b.textContent, checked: b.classList.contains('is-active'), onClick: () => b.onclick() })));
@@ -1780,7 +1816,7 @@ function renderSubBar() {
   const kids = (rootNode?.children || []).map(p => idxByPath.get(p)).filter(n => n && n.count);
   const depth = rootNode ? activeCat.split('/').length : 0;
   if (!rootNode || (!kids.length && depth < 3)) { if (subBar) { subBar.remove(); subBar = null; } return; }
-  if (!subBar) { subBar = top.createEl('div', { cls: 'lbc-subcats' }); catBar.parentNode.insertBefore(subBar, catBar.nextSibling); barWheel(subBar); }
+  if (!subBar) { subBar = top.createEl('div', { cls: 'lbc-subcats' }); let ref = null; try { ref = topicBar || selbar; } catch {} top.insertBefore(subBar, ref && ref.parentNode === top ? ref : null); barWheel(subBar); }
   const left = subBar.scrollLeft || 0;
   subBar.empty();
   for (const n of kids) {
@@ -2114,15 +2150,6 @@ function openTimeMenu(anchor) {
       opt(tc, 'lbc-chip', `★ ${name} ${n}`, activeTopic === name, () => { activeTopic = activeTopic === name ? '' : name; apply(); }).dataset.topic = name;
     }
   }
-  const roots = idx ? idx.roots.map(p_ => idxByPath.get(p_)).filter(n => n && n.count) : (data.cats_order || []).map(c => ({ path: c, name: c, count: items.filter(it => catNameOf(it) === c).length })).filter(n => n.count);
-  if (roots.length) {
-    const cc = line('分类').createEl('div', { cls: 'lbc-chips' }); cc.setAttribute('role', 'group');
-    opt(cc, 'lbc-chip', '不限', !activeCat, () => { activeCat = ''; activeFacets = []; apply(); });
-    for (const n of roots) {
-      const on = activeCat === n.path || activeCat.startsWith(n.path + '/');
-      opt(cc, 'lbc-chip', `${n.name} ${n.count}`, on, () => { activeCat = on ? '' : n.path; activeFacets = []; apply(); }).dataset.path = n.path;
-    }
-  }
   const place = () => { const r = anchor.getBoundingClientRect(); placeMenu(menu, r.left, r.bottom + 4); };
   place();
   focusFirst(menu);
@@ -2407,7 +2434,6 @@ function treeRow(box, n, depth, { cls = '', kids = null } = {}) {
   label.setAttribute('aria-pressed', String((activeCat || '') === n.path));
   label.createEl('span', { cls: 'lbi-name', text: n.name });
   if (n.virtual) label.createEl('span', { cls: 'lbi-badge', text: 'AI 建' });
-  if (n.wiki) label.createEl('span', { cls: 'lbi-wiki-mark' + ((idx.wiki || {})[n.path]?.exists ? ' has-page' : ''), text: 'wiki' });
   label.createEl('span', { cls: 'lbi-n', text: String(n.count) });
   const editable = !mobile && !!n.line && !n.virtual && !!n.path && n.path !== UNC;
   label.onclick = e => { if (e?.detail >= 2 && editable && lastTreeDown === n.path) return; selectNode(n.path); };
@@ -2426,7 +2452,6 @@ function treeRow(box, n, depth, { cls = '', kids = null } = {}) {
       panelButton(acts, '删', b => keepOrDropEmpty(n, 'remove', b), 'lbi-link lbi-empty-drop');
       panelButton(acts, '留', b => keepOrDropEmpty(n, 'keep', b), 'lbi-link lbi-empty-keep');
     }
-    if (n.wiki) wikiActs(acts, n);
     // 1027b 作者：索引里「不方便直接新增 / 编辑」——双击、右键之外，悬停就有「改名 / ＋子类」
     if (editable) {
       panelButton(acts, '改名', () => startRename(row, n), 'lbi-link lbi-q-rename');
@@ -4031,7 +4056,22 @@ function paintPlatSw() {
     for (const b of m.plat) { const on = b.dataset.plat === cur; b.classList.toggle('is-on', on); b.setAttribute('aria-selected', String(on)); }
   }
 }
-function setSidePlat(k) { if (sidePlat === k) return; sidePlat = k; saveState(); paintPlat(); }
+function wallPlatKey(k) {
+  const re = k === 'bili' ? /^(bili|bilibili|bv)$/ : /^(xhs|xiaohongshu)$/;
+  const hit = platCounts().find(([pl]) => re.test(pl));
+  return hit ? hit[0] : '';
+}
+function setSidePlat(k) {
+  const wp = wallPlatKey(k);
+  if (sidePlat === k) {
+    if (wp) pickPlat(activePlat === wp ? '' : wp);
+    return;
+  }
+  sidePlat = k;
+  paintPlat();
+  if (wp) pickPlat(wp);
+  else saveState();
+}
 function paintPlat() {
   paintPlatSw();
   for (const k of ['sync', 'overview', 'token']) if (mods[k]) mods[k].sig = null;
@@ -4255,7 +4295,9 @@ function biliView(l, now = Date.now()) {
     if (!alive) state = 'interrupted';
   }
   const why = state === 'interrupted' ? BILI_CUT : state === 'stopped' ? String(l.stopped || l.message || '') : state === 'failed' ? String(l.message || l.code || '') : '';
-  return { state, prog, why, downloaded: Number(c.downloaded) || 0, failed: Number(c.failed) || 0, multiP: Number(c.multi_p) || 0,
+  const multiP = Number(c.multi_p) || 0, longN = Number(c.long) || 0;
+  const waiting = Number(l.waiting) || (multiP + longN);
+  return { state, prog, why, downloaded: Number(c.downloaded) || 0, failed: Number(c.failed) || 0, multiP, longN, waiting,
     started: tsOf(l.started_at), when: tsOf(l.finished_at) || tsOf(pg?.at) || tsOf(l.started_at) };
 }
 function paintSyncBili(m) {
@@ -4302,10 +4344,25 @@ function paintSyncBili(m) {
   if (go) { f.type = 'button'; f.dataset.act = 'bili-go'; f.createEl('span', { cls: 'lbc-sy-pen', text: '去同步 →' }); f.onclick = e => { e?.stopPropagation?.(); openBiliSync(); }; }
   if (v.none) b.createEl('p', { cls: 'lbc-sy-note', text: '这台电脑上还没同步过 B 站收藏' + (go ? '：点「去同步」，在设置「收藏与同步 → B 站」里扫码、同步' : '') });
   if (!p) b.createEl('p', { cls: 'lbc-sy-note', text: mobile ? LB.MOBILE_ONLY_TEXT : '插件没开：B 站同步要在设置里点（收藏照常可以浏览）' });
-  const row = (k, val) => { const r = b.createEl('div', { cls: 'lbc-sy-row' }); r.createEl('span', { text: k }); r.createEl('b', { text: val }); };
+  const row = (k, val, click = null, act = '') => {
+    const r = b.createEl(click ? 'button' : 'div', { cls: 'lbc-sy-row' + (click ? ' lbc-sy-link' : '') });
+    if (click) { r.type = 'button'; if (act) r.dataset.act = act; r.onclick = e => { e?.stopPropagation?.(); click(); }; }
+    r.createEl('span', { text: k }); r.createEl('b', { text: val });
+  };
   if (running) row('已新下', `${v.downloaded} 条`);
-  else if (!v.none) { row('失败', `${v.failed} 条`); if (v.multiP) row('多 P 待选', `${v.multiP} 条`); }
+  else if (!v.none) {
+    row('失败', `${v.failed} 条`);
+    if (v.waiting) {
+      const wLabel = v.longN && v.multiP ? '待选视频' : v.longN ? '超长待选' : '多 P 待选';
+      row(wLabel, `${v.waiting} 条`, go ? () => openBiliPending() : null, 'bili-pending');
+    }
+  }
   row('今日新增', `${nToday} 篇`);
+}
+async function openBiliPending() {
+  const q = provider();
+  if (q && typeof q.openBiliPending === 'function') { try { await q.openBiliPending(); } catch (e) { LB.say('「挑要下的视频」页没打开：' + (e?.message || e), { kind: 'error' }); } return; }
+  await openBiliSync();
 }
 // 「去同步」：设置②「收藏与同步」并切到 B 站那一页（新插件 openBiliSync；旧插件没有就落到「收藏与同步」）
 async function openBiliSync() {
@@ -4801,7 +4858,7 @@ function alignCtlToWall() {
 function boardIndex() { const i = layout.rows.findIndex(r => r.cols.some(c => c.mods.includes('wall'))); return i < 0 ? layout.rows.length - 1 : i; }
 function applyLayout({ relayout = true } = {}) {
   const bi = boardIndex();
-  placeRows(top, layout.rows.slice(0, bi), topRowEls, selbar);
+  placeRows(top, layout.rows.slice(0, bi), topRowEls, subBar || topicBar || selbar);
   placeRows(afterEl, layout.rows.slice(bi + 1), afterRowEls, null);
   placeBoard(layout.rows[bi]);
   paintVisibility();

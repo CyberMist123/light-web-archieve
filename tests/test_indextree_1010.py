@@ -728,3 +728,31 @@ def test_builds_from_threads_do_not_corrupt(vault):
         t.join()
     assert not errors
     assert json.loads((vault / "_archive" / "index-data.json").read_text(encoding="utf-8"))["roots"] == ["吃"]
+
+
+def test_album_fallback_rescues_unclassified_and_ignores_default_albums():
+    from link_brain import indexai
+    rows = [
+        {"id": "bili-1", "title": "周末Vlog", "tags": ["日常"], "albums": ["默认收藏夹", "我的收藏"]},
+        {"id": "bili-2", "title": "周末Vlog二", "tags": ["日常"], "albums": ["美食探店"]},
+        {"id": "xhs-3", "title": "OOTD合集", "tags": ["日常"], "albums": ["秋冬穿搭"]},
+        {"id": "bili-4", "title": "不想进美食", "tags": ["日常"], "albums": ["家常烘焙"]},
+    ]
+    p = it.parse("- 美食·做饭：家常菜, 烘焙\n- 摄影·穿搭\n")
+    r = it.classify(p, rows, overrides={"bili-4": {"remove": ["美食·做饭"]}})
+    assert ids(r, p, "美食·做饭") == ["bili-2"]
+    assert ids(r, p, "摄影·穿搭") == ["xhs-3"]
+    assert r.unclassified == ["bili-1", "bili-4"]
+    assert "收藏夹" not in indexai.item_line(1, rows[0])
+    assert "｜收藏夹：美食探店｜" in indexai.item_line(2, rows[1])
+
+
+def test_migrate_text_preserves_seed_keywords_for_future_notes():
+    day1 = [{"id": "xhs-1", "title": "红烧排骨", "tags": ["家常菜"]}]
+    text = it.migrate_text(day1)
+    p = it.parse(text)
+    day2 = day1 + [{"id": "xhs-2", "title": "巴斯克芝士", "tags": ["烘焙"]}]
+    r = it.classify(p, day2)
+    assert "xhs-1" in ids(r, p, "美食·做饭")
+    assert "xhs-2" in ids(r, p, "美食·做饭")
+
