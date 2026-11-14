@@ -626,6 +626,7 @@ ${LB.brandCss('.lbw .lbw-brand', '.lbw .lbw-engr')}
 /* 按钮照 lb-page-lib 的 .lb-page-nav 原样（13px、9×16、当前页白底 + 0 1px 4px 浅阴影、字重 500）；只把字体定成无衬线（问收藏页当时继承的就是无衬线，Wiki 页默认是衬线） */
 .lbw .lbw-corner .lb-page-nav button{font-family:var(--lb-font-title),var(--lb-font-serif);}   /* 1101 作者：跳转钮和目录页 / 问收藏一个字体 */
 .lbw .lbw-corner .lbw-jumps{gap:8px;}
+.lbw.has-rail:not(.is-tocoff) .lbw-jumps .lb-portal-jump{display:none;}
 .lbw .lbw-corner .lbw-jumps button{height:auto;padding:9px 16px;border-radius:9px;font-size:14px;line-height:1.2;background:var(--lb-surface)!important;color:var(--lb-ink);box-shadow:0 1px 4px #0000000c!important;font-weight:500;}
 .lbw .lbw-corner .lbw-jumps button:hover{box-shadow:0 2px 8px #00000018!important;}
 .lbw .lbw-corner .lbw-acts{margin-left:0;gap:0;}
@@ -991,6 +992,10 @@ R.corner = h('div', { cls: 'lbw-corner' }, h('h2', { cls: 'lb-visually-hidden', 
 const nav = h('nav', { cls: 'lb-page-nav lbw-jumps' },
   btn({ text: '浏览收藏', on: { click: () => LB.openPage('catalog') } }),
   btn({ text: '问收藏', on: { click: () => LB.openPage('chat') } }));
+{
+  const pi = LB.portalInfo && LB.portalInfo();
+  if (pi) nav.append(btn({ cls: 'lb-portal-jump', text: pi.label, on: { click: () => LB.openPortal(pi.url) } }));
+}
 const acts = h('div', { cls: 'lbw-acts' });
 add(R.corner, [nav, acts]);
 // 「全部 N 页 · 更新 …」：放左栏搜索框下面一行小字（renderToc 里挂）
@@ -3653,7 +3658,9 @@ async function undeletePage(name) {
 // 「…」菜单：插件的 obsidian.Menu（LB.showMenu）；插件太旧没有 showMenu 时用页内的小菜单
 function showMoreMenu(evt, anchor) {
   const p = current();
+  const pi = LB.portalInfo && LB.portalInfo();
   const nav = [
+    pi ? { title: pi.label, sub: '打开关联外部站点', onClick: () => LB.openPortal(pi.url) } : null,
     { title: '目录首页', sub: '文件夹卡片和关系图', onClick: () => go('home') },
     { title: '全部展开', onClick: () => { PREFS.open = Object.fromEntries([...topics().map(t => [t.id, true]), [looseId, true]]); saveUi(); renderToc(); } },
     { title: '全部收起', onClick: () => { PREFS.open = Object.fromEntries([...topics().map(t => [t.id, false]), [looseId, false]]); saveUi(); renderToc(); } },

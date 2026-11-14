@@ -1269,7 +1269,8 @@ lbEvent(app.workspace.on('link-brain:catalog-prefs', () => chatTitle.set()));
   for (const [role, label] of [['catalog', '浏览收藏'], ['wiki', 'WIKI']]) {
     const b = jumps.createEl('button', { text: label }); b.type = 'button';
     b.onclick = () => { const p = provider(); if (typeof p?.openLibraryPage === 'function') p.openLibraryPage(role); else LB.openPage(role); };
-  } }
+  }
+  LB.portalJump(jumps); }
 const tools = head.createEl('div', { cls: 'lbchat-tools' });
 try { resizeObserver?.observe(head); } catch {}
 let clearBtn = null;

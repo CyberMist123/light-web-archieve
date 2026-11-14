@@ -1371,6 +1371,7 @@ for (const [role, label] of [...(starredPage ? [['catalog', '浏览收藏']] : [
   const b = jumps.createEl('button', { cls: 'lbc-pnav-' + role, text: label }); b.type = 'button';
   b.onclick = () => { const p = provider(); if (role !== 'chat' && typeof p?.openLibraryPage === 'function') p.openLibraryPage(role); else LB.openPage(role); };
 }
+LB.portalJump(jumps);
 // 1101 作者：同步记录 bug 多，页面上默认不放入口（钟、「更新」、边栏「上次同步」都不点开）；设置 → 修复 → 后台程序「同步记录和进度」打开才出
 function devLog() { return !!provider()?.settings?.devSyncLog; }
 const histTool = tools.createEl('button', { cls: 'lbc-hist lbc-icon-btn' });

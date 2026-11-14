@@ -747,6 +747,39 @@ ${engrSel}::after{content:attr(data-text);position:absolute;left:0;top:0;color:t
     }
     return nav;
   }
+  // 可选外部站点快捷入口（data.json 里设了 http(s) portalUrl 才渲染；默认不设 = 不占任何位置）
+  function portalInfo() {
+    let s = null;
+    try { s = provider()?.settings || null; } catch { s = null; }
+    const url = String((s && s.portalUrl) || '').trim();
+    if (!/^https?:\/\//i.test(url)) return null;
+    const label = String((s && s.portalLabel) || '外部入口 ↗').trim() || '外部入口 ↗';
+    return { url, label };
+  }
+  function openPortal(url) {
+    const u = String(url || '').trim();
+    if (!/^https?:\/\//i.test(u)) return;
+    try { const p = provider(); if (typeof p?.openExternal === 'function') { p.openExternal(u); return; } } catch {}
+    try { require('electron').shell.openExternal(u); return; } catch {}
+    try { (G && typeof G.open === 'function' ? G : window).open(u, '_blank', 'noopener'); } catch {}
+  }
+  function portalJump(parent) {
+    if (!parent || typeof parent.createEl !== 'function') return null;
+    let btn = null;
+    const sync = () => {
+      const info = portalInfo();
+      if (!info) { if (btn) { btn.remove(); btn = null; } return; }
+      if (!btn) { btn = parent.createEl('button', { cls: 'lb-portal-jump', text: info.label }); btn.type = 'button'; }
+      else if (btn.textContent !== info.label) btn.setText(info.label);
+      btn.onclick = () => openPortal(info.url);
+    };
+    sync();
+    if (app && app.workspace && typeof app.workspace.on === 'function') {
+      const ref = app.workspace.on('link-brain:settings', sync);
+      onUnload(() => { try { app.workspace.offref(ref); } catch {} });
+    }
+    return btn;
+  }
   // 1101 作者「太压抑了」：当前那一页不再实心黑——浅灰底 + 墨色字；外圈不要描边
   const siteHeaderCss = () => `.lb-space-switch{flex:none;display:inline-flex;gap:4px;padding:0;border:0;border-radius:var(--lb-radius-pill);background:transparent;}
 .lb-space-switch button.lb-space{height:auto!important;padding:9px 20px!important;margin:0!important;border:0!important;border-radius:var(--lb-radius-pill)!important;background:transparent!important;box-shadow:none!important;font:400 15px/1.4 var(--lb-font-serif)!important;color:var(--lb-muted)!important;cursor:pointer;white-space:nowrap;}
@@ -775,7 +808,7 @@ ${engrSel}::after{content:attr(data-text);position:absolute;left:0;top:0;color:t
     return best;
   }
   return { root, path, provider, ensure, state, data, keep, rekeep, reuseDom, listen, onUnload, scroller, restoreScroll, onScroll, t, mark, role, otherPane, get container() { return container; },
-    brandTitleText, brandFontCss, brandCss, brandTitle, BRAND_FONT_STACK, spaceSwitch, siteHeaderCss,
+    brandTitleText, brandFontCss, brandCss, brandTitle, BRAND_FONT_STACK, spaceSwitch, portalInfo, openPortal, portalJump, siteHeaderCss,
     // 1027 样式集（CONVENTIONS「样式集」）
     applyTheme, themeVars: lbThemeVars, TOKENS_CSS: LB_SHARED_CSS.slice(0, LB_SHARED_CSS.indexOf('/* lb-tokens:end */') + 19).trim(),
     // 批次 D 地基
