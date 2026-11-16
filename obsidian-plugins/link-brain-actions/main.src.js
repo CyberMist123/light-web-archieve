@@ -260,6 +260,9 @@ const LEGACY_PAGE_HINT = "这一页还是旧格式（要 Dataview 才显示）�
 // 1103：这个插件会画的页面块写法，写进 data.json（pageFormats）告诉后端——后端只写这里列着的（catalog.page_block_mode）。
 // 以后加新写法：先让插件能画、再加进这里，后端才开始写（11-02 作者本机：后端先换了写法、插件还是旧的，每篇都报「批注块没了」）
 const PAGE_FORMATS = ["lb-page", "dataviewjs"];
+// 1116：「Wiki：打开今天的日记」命令 id（完整 id = 插件 id + ':' + 它；settings-v6.js 的改键行用同一个）和默认快捷键
+const WIKI_DIARY_CMD = 'wiki-today-diary';
+const WIKI_DIARY_KEYS = [{ modifiers: ['Mod', 'Shift'], key: 'D' }];
 const hasLegacyPageBlock = text => /```dataviewjs\r?\n(?:(?!```)[\s\S])*?(?:_archive\/|annotate-view\.js)/.test(String(text || ""));
 
 // AI 接口配置的默认值。**必须和 link_brain/ai_config.py 的 DEFAULTS 对齐**（改一处改两处）。
@@ -1556,6 +1559,8 @@ class LinkBrainActions extends Plugin {
       { id: 'open-catalog', name: '打开收藏目录', callback: () => this.openLibraryPage('catalog') },
       { id: 'open-ask', name: '问收藏', callback: () => this.openLibraryPage('chat') },
       { id: 'open-wiki', name: '打开个人 Wiki', callback: () => this.openLibraryPage('wiki') },
+      // 1116 作者：一键跳到当日日记。默认 Ctrl/⌘+Shift+D；改键就是 Obsidian 的命令快捷键（设置 ③「Wiki 日记快捷键」或「设置 → 快捷键」，同一份）
+      { id: WIKI_DIARY_CMD, name: 'Wiki：打开今天的日记', hotkeys: WIKI_DIARY_KEYS, callback: () => this.openTodayDiary() },
       { id: 'open-problems', name: '维护：打开问题列表', callback: () => this.openProblems() },
       { id: 'open-sync-log', name: '打开同步记录', callback: () => this.openSyncLog() },
       { id: 'open-trash', name: '打开回收站', callback: () => this.openLibraryPage('trash') },
@@ -2445,6 +2450,13 @@ class LinkBrainActions extends Plugin {
     return true;
   }
 
+  // 1116：快捷键「Wiki：打开今天的日记」——先留一张单子再开 Wiki 页；页面第一次画完 / 旧页挂回 / 收到事件时取走单子，
+  // 有今天的日记就打开落光标，没有就建（同左栏「日记」按钮）。单子 30 秒过期，页面没开出来也不会过后突然跳。
+  async openTodayDiary() {
+    this.pendingWikiDiary = Date.now();
+    await this.openLibraryPage('wiki');
+    this.app.workspace.trigger?.('link-brain:wiki-diary');
+  }
   // leaf（可选，10-04 ⑩）：在指定窗格里打开（笔记正文的「← 目录」= 它自己那一格）；没给 = 当前窗格
   async openLibraryPage(role, leaf = null) {
     const prefix=this.lbRoot?this.lbRoot+'/':'';

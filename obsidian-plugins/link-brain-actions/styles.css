@@ -412,6 +412,10 @@ button.lb-sched-add { align-self: flex-start; font-size: 12px; }
 /* 1102 托管模式：后端命令 / Python 路径只读显示（没有输入框，说明行就是当前路径） */
 .lb-settings .setting-item.is-readonly .setting-item-description { overflow-wrap: anywhere; }
 .lb-settings button.lb-link.is-hidden { display: none; }
+/* 1116：③「Wiki 日记快捷键」当前组合键；录键时变强调色 */
+.lb-settings kbd.lb-hotkey { padding: 1px 7px; border-radius: 5px; font-size: var(--font-ui-small); white-space: nowrap;
+  color: var(--text-normal); background: var(--background-secondary); border: 1px solid var(--background-modifier-border); }
+.lb-settings kbd.lb-hotkey.is-recording { color: var(--text-accent); border-color: var(--text-accent); }
 .lb-price { margin-left: 8px; padding: 0 7px; border-radius: 9px; font-size: var(--font-ui-smaller); font-weight: 400; line-height: 1.6;
   color: var(--text-muted); background: var(--background-secondary); white-space: nowrap; }
 .lb-price.is-free { color: var(--lb-ok); }

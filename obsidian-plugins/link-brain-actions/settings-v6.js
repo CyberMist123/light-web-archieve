@@ -937,6 +937,89 @@ module.exports = function (obsidian, plugin) {
     }, { holds: ['attach', 'collect'] });
   }
 
+  // 1116 作者：Wiki「打开今天的日记」的快捷键。存的就是 Obsidian 自己的命令快捷键（.obsidian/hotkeys.json，和「设置 → 快捷键」同一份，两边改哪边都行）：
+  // 「改」= 按下新组合键（Esc 取消，Backspace 清空）；被别的命令占了就不改、说是谁占的；「默认」回到 Ctrl/⌘+Shift+D（main.src.js WIKI_DIARY_KEYS）。
+  const isMac = () => !!(obsidian.Platform && obsidian.Platform.isMacOS);
+  const diaryCmdId = () => ((plugin.manifest && plugin.manifest.id) || 'link-brain-actions') + ':wiki-today-diary';
+  const hkSig = k => [...((k && k.modifiers) || [])].map(String).sort().join('+') + '+' + String((k && k.key) || '').toUpperCase();
+  function hkText(k) {
+    if (!k || !k.key) return '没设';
+    const mac = isMac();
+    const name = { Mod: mac ? '⌘' : 'Ctrl', Ctrl: mac ? '⌃' : 'Ctrl', Meta: mac ? '⌘' : 'Win', Alt: mac ? '⌥' : 'Alt', Shift: mac ? '⇧' : 'Shift' };
+    const mods = ['Mod', 'Ctrl', 'Meta', 'Alt', 'Shift'].filter(m => (k.modifiers || []).includes(m)).map(m => name[m]);
+    const key = String(k.key), keyName = key === ' ' ? 'Space' : key.length === 1 ? key.toUpperCase() : key;
+    return [...mods, keyName].join(mac ? '' : '+');
+  }
+  function hkFromEvent(e) {
+    if (['Control', 'Shift', 'Alt', 'Meta', 'OS', 'CapsLock', 'Dead', 'Process', 'Unidentified'].includes(e.key)) return null;
+    const mac = isMac(), m = [];
+    if (mac ? e.metaKey : e.ctrlKey) m.push('Mod');
+    if (mac && e.ctrlKey) m.push('Ctrl');
+    if (!mac && e.metaKey) m.push('Meta');
+    if (e.altKey) m.push('Alt');
+    if (e.shiftKey) m.push('Shift');
+    const c = String(e.code || '');
+    const key = /^Key[A-Z]$/.test(c) ? c.slice(3) : /^Digit\d$/.test(c) ? c.slice(5) : String(e.key || '');
+    return key ? { modifiers: m, key: key.length === 1 ? key.toUpperCase() : key } : null;
+  }
+  function hotkeyOwner(k, self) {
+    const hm = plugin.app.hotkeyManager, cmds = (plugin.app.commands && plugin.app.commands.commands) || {}, sig = hkSig(k);
+    for (const cid of Object.keys(cmds)) {
+      if (cid === self) continue;
+      const keys = (hm.getHotkeys(cid) || hm.getDefaultHotkeys(cid) || []);
+      if (keys.some(x => hkSig(x) === sig)) return (cmds[cid] && cmds[cid].name) || cid;
+    }
+    return '';
+  }
+  function diaryHotkeyRow(g, tab) {
+    const hm = plugin.app && plugin.app.hotkeyManager;
+    const r = row(g, tab, 'Wiki 日记快捷键', '在 Obsidian 里任何地方按它：打开个人 Wiki，跳到今天的日记（没有就新建一篇）。和 Obsidian「设置 → 快捷键」里搜「今天的日记」改的是同一个。', { section: 'diary-hotkey' });
+    if (!hm || typeof hm.setHotkeys !== 'function' || typeof hm.save !== 'function') {
+      tab.link(r, '去快捷键设置', () => { try { plugin.app.setting.openTabById('hotkeys'); } catch (e) { plugin.notify('没打开：' + errText(e), { kind: 'error' }); } }, '打开 Obsidian 的快捷键设置');
+      return r;
+    }
+    const id = diaryCmdId();
+    const cur = () => ((hm.getHotkeys(id) || hm.getDefaultHotkeys(id) || [])[0]) || null;
+    const chip = r.controlEl.createEl('kbd', { cls: 'lb-hotkey' });
+    const paint = () => { chip.setText(hkText(cur())); chip.removeClass('is-recording'); };
+    const save = async keys => {
+      const before = hm.getHotkeys(id);
+      if (keys) hm.setHotkeys(id, keys); else hm.removeHotkeys(id);
+      try { await hm.save(); }
+      catch (e) { if (before) hm.setHotkeys(id, before); else hm.removeHotkeys(id); paint(); plugin.notify('没保存上，已改回原来的：' + errText(e), { kind: 'error' }); return false; }
+      paint();
+      return true;
+    };
+    // 录键挂在 window 捕获阶段：先于 Obsidian 自己的快捷键和设置弹窗的 Esc（没有 window 的单测退回 document）
+    const doc = r.settingEl.ownerDocument || document, win = doc.defaultView || doc;
+    let stopRec = null;
+    const record = () => {
+      if (stopRec) { stopRec(); return; }
+      chip.setText('按下新的组合键…（Esc 取消）'); chip.addClass('is-recording');
+      const onKey = async e => {
+        if (e.isComposing) return;
+        e.preventDefault(); e.stopPropagation(); if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+        const plain = !(e.ctrlKey || e.metaKey || e.altKey || e.shiftKey);
+        if (e.key === 'Escape') { stopRec(); return; }
+        if (plain && (e.key === 'Backspace' || e.key === 'Delete')) { stopRec(); if (await save([])) plugin.notify('日记快捷键已清掉；命令面板里搜「今天的日记」照样能用'); return; }
+        const k = hkFromEvent(e);
+        if (!k) return;
+        if (!k.modifiers.length && !/^F\d{1,2}$/.test(k.key)) { chip.setText('要带 Ctrl / Alt / Shift（Esc 取消）'); return; }
+        stopRec();
+        const owner = hotkeyOwner(k, id);
+        if (owner) { plugin.notify(`${hkText(k)} 已经是「${owner}」的快捷键，没改。换一个，或先去「设置 → 快捷键」把那边的去掉。`, { kind: 'warn' }); return; }
+        if (await save([k])) plugin.notify('日记快捷键改成 ' + hkText(k), { kind: 'ok' });
+      };
+      win.addEventListener('keydown', onKey, true);
+      stopRec = () => { win.removeEventListener('keydown', onKey, true); stopRec = null; paint(); };
+    };
+    if (tab.stops) tab.stops.push(() => { if (stopRec) stopRec(); });
+    tab.link(r, '改', record, '录一个新的日记快捷键');
+    tab.link(r, '默认', async () => { if (stopRec) stopRec(); if (await save(null)) plugin.notify('日记快捷键回到默认：' + hkText(cur()), { kind: 'ok' }); }, '日记快捷键恢复默认');
+    paint();
+    return r;
+  }
+
   // ———————————————————— ③ 目录与批注 ————————————————————
   function groupCatalog(g, tab) {
     const s = S();
@@ -954,6 +1037,7 @@ module.exports = function (obsidian, plugin) {
           plugin.app.workspace?.trigger?.('link-brain:catalog-prefs');
         });
       });
+    diaryHotkeyRow(g, tab);
     more(g, tab, 'catalog-more', b => {
       row(b, tab, '留言对象', '批注开头写「@名字」，就算留给它的话（比如你的 AI 助手）；空着不启用。')
         .addText(t => t.setPlaceholder('不启用').setValue(s.annotateMention || '').onChange(async v => { s.annotateMention = v.trim(); await tab.save(); }));

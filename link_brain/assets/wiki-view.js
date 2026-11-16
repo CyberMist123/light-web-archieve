@@ -3606,6 +3606,19 @@ async function openOrCreateTodayDiary() {
   } catch (err) { LB.say('日记没建上：' + errText(err), { kind: 'error' }); }
   finally { diaryBusy = false; }
 }
+// 1116 快捷键「Wiki：打开今天的日记」（默认 Ctrl/⌘+Shift+D，设置里可改）：插件留一张 pendingWikiDiary 再开这页、发 link-brain:wiki-diary。
+// 第一次画完、旧页挂回（onReuse 刷新完）、收到事件三处都接（同问收藏 takePending）；取走即删，30 秒前的单子作废。
+// booted 之前（页面数据还没读完）不接事件——否则找不到今天那篇会重复建，留给画完那一下接。
+let booted = false;
+function takeDiaryPending(fromEvent) {
+  const p = provider();
+  if (!p || !p.pendingWikiDiary || !booted || wrap.isConnected === false) return;
+  if (fromEvent && typeof wrap.isShown === 'function' && !wrap.isShown()) return;
+  const at = Number(p.pendingWikiDiary) || 0;
+  delete p.pendingWikiDiary;
+  if (Date.now() - at > 30 * 1000) return;
+  openOrCreateTodayDiary().catch(e => console.debug('[lb] wiki diary hotkey', e));
+}
 // 1106：目录里页面右边的 ＋ = 在这页下面加一页；整本「日记」总页才直接用今天的日期当标题
 async function addChild(par) {
   if (readOnly || !par) return;
@@ -3730,6 +3743,10 @@ for (const ev of ['modify', 'create', 'delete', 'rename']) {
   } catch (e) { console.debug('[lb] wiki vault event', e); }
 }
 LB.onUnload(() => clearTimeout(refreshTimer));
+try {
+  const ref = app.workspace.on('link-brain:wiki-diary', () => takeDiaryPending(true));
+  LB.onUnload(() => { try { app.workspace.offref(ref); } catch (e) { console.debug(e); } });
+} catch (e) { console.debug('[lb] wiki diary event', e); }
 
 // ═════════════ 开跑 ═════════════
 await loadItems();
@@ -3748,4 +3765,6 @@ LB.listen('wiki-selai', D, 'mousedown', e => { if (R.selAi && e.target !== R.sel
 { const sc = LB.scroller(); let spyQ = 0; if (sc) LB.listen('wiki-spy', sc, 'scroll', () => { if (spyQ) return; spyQ = 1; (WIN && WIN.requestAnimationFrame ? WIN.requestAnimationFrame : f => setTimeout(f, 16))(() => { spyQ = 0; spyHeads(); pinToc(); placeDock(); placeDrawers(); }); }, { passive: true }); }
 // 登记这一版 DOM（§5.1 / §5.9）：catalog-data 变了只换收藏（引用编号 / 缺失标记）；Dataview 重跑时按磁盘签名看 PersonalWiki 有没有变
 LB.keep(wrap, { version: await LB.data.version(), update: async () => { await loadItems(); if (!ED && !(UI.src && R.srcEd && D.activeElement === R.srcEd)) { const sc = LB.scroller(), top = sc ? sc.scrollTop : 0; renderCenter(); if (sc) sc.scrollTop = top; } },
-  onReuse: () => { paintWidth(); for (const g of GRAPHS) g.resume(); refresh().catch(e => console.debug('[lb] wiki refresh', e)); } });
+  onReuse: () => { paintWidth(); for (const g of GRAPHS) g.resume(); refresh().catch(e => console.debug('[lb] wiki refresh', e)).then(() => takeDiaryPending()); } });
+booted = true;
+takeDiaryPending();

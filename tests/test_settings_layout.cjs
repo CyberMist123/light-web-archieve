@@ -314,7 +314,7 @@ async function inventory(p) {
   assert.ok(!sy.querySelector('.lb-sched-save') && !sy.querySelector('.lb-sched-off'), '没有「保存定时」「关闭定时」按钮');
   // ③ 目录与批注：没有全局样式控件（在目录的「编排 → Aa 样式」）
   const cat = group(root, 'g-catalog');
-  assert.deepEqual(visibleRows(cat), ['目录的样子', '批注署名', '点赞数']);
+  assert.deepEqual(visibleRows(cat), ['目录的样子', '批注署名', '点赞数', 'Wiki 日记快捷键']);
   assert.ok(!/字号|字体|列数|布局/.test(visibleRows(cat).join()), '样式不在这里');
   let arranged = 0; env.p.openCatalogArrange = async () => { arranged++; };
   rowNamed(cat, '目录的样子').querySelector('button').onclick(); assert.equal(arranged, 1, '去目录编排');
@@ -1020,6 +1020,44 @@ async function inventory(p) {
     assert.ok(!e.p.settings.setup.selected.includes('ocr') && e.p.settings.ocr.mode === 'off', '卡片上关掉认字');
     t.hide();
     assert.equal(hs.filter(h => h.ev === 'link-brain:settings').length, 0, '关设置页：监听全部注销');
+  }
+
+  // 1116 ③「Wiki 日记快捷键」：改的是 Obsidian 自己的命令快捷键（hotkeyManager），录键 / 冲突不改 / Esc 取消 / 默认
+  {
+    const e = makePlugin({ onboarding: { guideDone: true } }, { '_archive/catalog-data.json': '{"items":[]}' });
+    e.p.manifest.id = 'link-brain-actions';
+    const ID = 'link-brain-actions:wiki-today-diary', custom = {}, saved = [];
+    const defaults = { [ID]: [{ modifiers: ['Mod', 'Shift'], key: 'D' }], 'app:open-settings': [{ modifiers: ['Mod'], key: ',' }], 'other:x': [{ modifiers: ['Mod', 'Alt'], key: 'J' }] };
+    e.p.app.hotkeyManager = { getHotkeys: id => custom[id], getDefaultHotkeys: id => defaults[id], setHotkeys(id, k) { custom[id] = k; }, removeHotkeys(id) { delete custom[id]; },
+      async save() { saved.push(JSON.parse(JSON.stringify(custom))); } };
+    e.p.app.commands = { commands: { [ID]: { name: 'Wiki：打开今天的日记' }, 'app:open-settings': { name: '打开设置' }, 'other:x': { name: '别的命令' } } };
+    const t = openPage(e.p); await settle();
+    const hk = rowNamed(group(t.containerEl, 'g-catalog'), 'Wiki 日记快捷键');
+    const kbd = hk.querySelector('kbd.lb-hotkey');
+    assert.equal(kbd.textContent, 'Ctrl+Shift+D', '默认显示 Ctrl+Shift+D');
+    const [chg, def] = hk.querySelectorAll('button');
+    assert.deepEqual([chg.textContent, def.textContent], ['改', '默认']);
+    const key = o => dom.document.dispatchEvent(new dom.KeyboardEvent('keydown', { bubbles: true, cancelable: true, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...o }));
+    chg.onclick(); assert.ok(kbd.classList.contains('is-recording'));
+    key({ key: 'k', code: 'KeyK' }); await settle();
+    assert.equal(saved.length, 0, '不带修饰键的字母不收（会吃掉打字）');
+    key({ key: 'Control', code: 'ControlLeft', ctrlKey: true }); await settle();
+    key({ key: 'j', code: 'KeyJ', ctrlKey: true, altKey: true }); await settle();
+    assert.equal(saved.length, 0, '被别的命令占了就不改');
+    assert.ok(notices.some(n => /Ctrl\+Alt\+J 已经是「别的命令」/.test(n)), '说清是谁占的');
+    assert.equal(kbd.textContent, 'Ctrl+Shift+D');
+    chg.onclick(); key({ key: 'Escape', code: 'Escape' }); await settle();
+    assert.equal(saved.length, 0, 'Esc 取消'); assert.ok(!kbd.classList.contains('is-recording'));
+    chg.onclick(); key({ key: 'J', code: 'KeyJ', ctrlKey: true, shiftKey: true }); await settle();
+    assert.deepEqual(custom[ID], [{ modifiers: ['Mod', 'Shift'], key: 'J' }], '录到的存进 Obsidian 快捷键');
+    assert.equal(saved.length, 1); assert.equal(kbd.textContent, 'Ctrl+Shift+J');
+    key({ key: 'x', code: 'KeyX', ctrlKey: true }); await settle();
+    assert.equal(saved.length, 1, '录完就停，不再吃键');
+    await def.onclick(); await settle();
+    assert.equal(custom[ID], undefined, '默认 = 去掉自定义'); assert.equal(kbd.textContent, 'Ctrl+Shift+D');
+    chg.onclick(); key({ key: 'Backspace', code: 'Backspace' }); await settle();
+    assert.deepEqual(custom[ID], [], 'Backspace 清空'); assert.equal(kbd.textContent, '没设');
+    t.hide();
   }
 
   console.log('PASS settings page 1027 (six groups): anchors + 账号登录 / 收藏与同步 / 目录与批注 / 高级功能 / CLI 与外接 MCP / 修复, 「＋ 更多」 lazy, one 立即同步, one sync-time editor that autosaves (debounced, invalid not saved, change flushes) with a 同步 switch, wizard and settings share the same rows and values, feature selects drive setup.selected + modes (dual gate) with revert on failed save, paste-a-key replaces the failing provider\'s slots (old fill-blanks-only bug reproduced) and otherwise fills blanks, refine model edits the effective key, landing names open the right 「更多」, nothing lost vs pre-1009 inventory and no duplicates, unread default keys dropped, data.json key refs never touched, models edited inline');

@@ -100,9 +100,10 @@ function fakeWikiPlugin() {
   return P;
 }
 
-async function openWiki(files = {}) {
+async function openWiki(files = {}, pre = null) {
   delete globalThis.__lbState; delete globalThis.__lbListeners; delete globalThis.__lbWikiDrafts; delete globalThis.__lbPark;
   const plugin = fakeWikiPlugin();
+  if (pre) pre(plugin);
   const baseFiles = {
     '_archive/catalog-data.json': JSON.stringify({ built_at: '2026-11-13T09:00:00+08:00', items: [] }),
     'Wiki.md': '---\nlb-page: wiki\n---\n',
@@ -123,6 +124,19 @@ async function openWiki(files = {}) {
 }
 
 (async () => {
+  // ═══ 1116 快捷键：Wiki 还没开，插件留单子再开页 → 画完直接建好今天的日记；过期单子不动 ═══
+  {
+    const d = new Date(), pad2 = x => String(x).padStart(2, '0');
+    const W = await openWiki({}, p => { p.pendingWikiDiary = Date.now(); });
+    await tick(15);
+    const cs = W.plugin.calls.filter(c => c.op === 'create');
+    assert.equal(cs.length, 1, '快捷键开 Wiki：画完直接建今天的日记');
+    assert.deepEqual(cs[0].args, [`日记 ${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`]);
+    assert.equal(W.plugin.pendingWikiDiary, undefined);
+    const S = await openWiki({}, p => { p.pendingWikiDiary = Date.now() - 60 * 1000; });
+    await tick(15);
+    assert.equal(S.plugin.calls.filter(c => c.op === 'create').length, 0, '30 秒前的旧单子作废，不会过后突然建日记');
+  }
   // ═══ 1. Wiki 一键「日记」+ 截图里的 3 个新建文档毛刺 ═══
   {
     const W = await openWiki();
@@ -153,6 +167,16 @@ async function openWiki(files = {}) {
     await tick(10);
     assert.equal(W.plugin.calls.filter(c => c.op === 'create').length, 1, '今天已有日记时再点「日记」直达同一篇，不重复新建');
     assert.equal(W.A.q('.lbw-ptitle')?.value, expectTitle);
+
+    // 1116 快捷键「Wiki：打开今天的日记」：已开着的 Wiki 收到事件 → 直达同一篇，不重复建；单子取走即删
+    W.A.q(`.lbw-tfold[data-page="pw-aios"]`).click();
+    await tick(5);
+    W.plugin.pendingWikiDiary = Date.now();
+    W.app.workspace.trigger('link-brain:wiki-diary');
+    await tick(10);
+    assert.equal(W.plugin.calls.filter(c => c.op === 'create').length, 1, '快捷键事件：今天已有日记就直达，不重复新建');
+    assert.equal(W.A.q('.lbw-ptitle')?.value, expectTitle, '快捷键事件：打开今日日记');
+    assert.equal(W.plugin.pendingWikiDiary, undefined, '快捷键单子取走即删');
 
     // 在《日记 MM-DD》那行点右侧 +：不再被误判成「日记母本」乱生 2026-MM-DD 子页，而是正常弹子页输入框
     const diaryId = createCalls[0].op === 'create' ? 'pw-new1' : '';
