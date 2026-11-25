@@ -679,6 +679,8 @@ def run(vault: Path | None = None, *, auto: bool = False, on_progress: Callable[
                 break                         # 接口出错：这一轮做到哪算哪，别接着烧
         cache = load_cache(vault)
         run_row = {"at": _now(), **meter.dump(), **did, "auto": auto}
+        if getattr(meter, "facet_errors", None):
+            run_row["facet_error"] = meter.facet_errors[-1]
         if meter.errors:
             run_row["error"] = meter.errors[-1]
             # 1031 作者：临时失败（超时这类）下次自己再跑，页面不挂「⚠ 重试」；连着没成两次才说（streak）
@@ -727,6 +729,11 @@ def run(vault: Path | None = None, *, auto: bool = False, on_progress: Callable[
         message += f"；新建了 {len(adopted)} 个分类：" + "、".join(adopted[:6]) + ("…" if len(adopted) > 6 else "")
     if meter.errors:
         message += f"（{len(meter.errors)} 次调用没成：{meter.errors[-1]['error']}）"
+    ferr = getattr(meter, "facet_errors", [])
+    if ferr:
+        fm = getattr(meter, "extra", [None])[-1]
+        message += (f"；细分标签的模型{f'（{fm.model}）' if fm is not None and fm.model else ''} {len(ferr)} 次调用没成"
+                    f"（{ferr[-1]['error']}），细分标签下次再打")
     ok = not meter.errors or meter.calls > len(meter.errors)
     return {"ok": ok, "code": "" if ok else (meter.errors[-1]["code"] or "TRANSIENT.SERVICE_BUSY"),
             "message": message, "usage": meter.dump(), "unclassified": unc, "adopted": adopted, **did}
@@ -875,7 +882,9 @@ def _round_run(vault: Path, parsed, items: list[dict[str, Any]], cache: dict[str
         did["facets"] = did.get("facets", 0) + n
         if fmeter is not meter:
             meter.extra = getattr(meter, "extra", []) + [fmeter]
-            meter.errors.extend(fmeter.errors)
+            # 1126：细分标签另用的模型出错单记——以前并进主错，11-19 起每晚 opencode 免费模型 4 次全挂，
+            # 主力归类明明归进了几篇，整步还是判失败（夜跑天天 exit=1），还让下一轮归类提前停（未归类卡在 42 篇）
+            meter.facet_errors = getattr(meter, "facet_errors", []) + list(fmeter.errors)
 
 
 def spawn(vault: Path) -> str:

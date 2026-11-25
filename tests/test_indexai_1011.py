@@ -561,3 +561,24 @@ def test_cli_facet(vault, fake, capsys):
     code = cli.main(["index", "facet", "--item", "xhs-0001", "--path", "美食/菜谱", "--op", "add", "--name", "东北菜"])
     j = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
     assert code == 0 and j["ok"] and "东北菜" in j["message"]
+
+
+def test_facet_model_failure_does_not_fail_classification(vault, fake, monkeypatch):
+    """1126：细分标签另用的模型全挂（11-19 起每晚 opencode 免费模型 4 次全挂）——主力归类照常算成，
+    细分标签没打上单说一句；以前并进主错，整步判失败、夜跑天天 exit=1。"""
+    real = fake.__call__
+
+    def call(instruction, text, cfg, max_tokens):
+        if (cfg or {}).get("model") == "fake-cheap":
+            fake.calls.append("facet-fail")
+            return {"status": "failed", "code": "TRANSIENT.SERVICE_BUSY", "error": "opencode 失败：Model not found",
+                    "usage": None}
+        return real(instruction, text, cfg, max_tokens)
+    monkeypatch.setattr(indexai, "_call", call)
+    write_catalog(vault, ITEMS)
+    write_index(vault, OWNER)
+    r = indexai.run(vault)
+    assert "facet-fail" in fake.calls and fake.calls.count("full") == 1
+    assert r["ok"] and r["code"] == "" and r["full"] == len(ITEMS)
+    assert "细分标签的模型（fake-cheap）" in r["message"] and "Model not found" in r["message"]
+    assert not it.load(vault, fresh=False)["classify"].get("error"), "主力归类好着：页面不挂「⚠ 重试」"

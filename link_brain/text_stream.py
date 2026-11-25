@@ -241,10 +241,23 @@ def cli_call(instruction, text, cfg, on_delta=None):
         return providers.result('failed', code='TRANSIENT.STEP_TIMEOUT',
                                 error=f'{cmd[0]} 超过 {limit:.0f} 秒没有答完，已停止', api_error=True)
     if code != 0 or not out:
-        tail = (err or out).strip().splitlines()[-1:] or ['无输出']
-        return providers.result('failed', code='TRANSIENT.SERVICE_BUSY', error=f'{cmd[0]} 失败：{tail[0][:200]}',
+        return providers.result('failed', code='TRANSIENT.SERVICE_BUSY', error=f'{cmd[0]} 失败：{_fail_tail(err or out)}',
                                 api_error=True)
     return providers.result('ok', out)
+
+
+def _fail_tail(text: str) -> str:
+    """命令行模型失败时给人看的那句：最后一行有字的（1126：opencode 报错是多行 JSON，以前只剩一个「}」）。
+    JSON 里有 message / error 就取它。"""
+    import re
+    text = (text or '').strip()
+    if not text:
+        return '无输出'
+    m = re.findall(r'"(?:message|error)"\s*:\s*"((?:[^"\\]|\\.){4,})"', text)
+    if m:
+        return m[-1][:200]
+    lines = [ln.strip() for ln in text.splitlines() if len(re.sub(r'[\W_]', '', ln)) >= 4]
+    return (lines[-1] if lines else text.splitlines()[-1].strip())[:200]
 
 
 def call(instruction, text, cfg, on_delta=None, *, cap='textAI', feature=None):
