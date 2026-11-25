@@ -380,3 +380,61 @@ def test_wait_reason_ignores_finished_login_state(monkeypatch):
                           ({"state": "waiting", "logged_in": True}, "BUSY"), ({"state": "idle", "verifying": True}, "BUSY")):
         monkeypatch.setattr(acc, "ensure_reader", lambda s=session: s)
         assert comment_fill.account_wait_reason()[0] == want, session
+
+
+def test_cancelled_scroll_that_never_finds_the_floor_counts_as_fruitless(tmp_path, monkeypatch, capsys):
+    """1126：要补的楼排到很深，每次滚到预算用完被取消（cancelled），一级楼越滚越多但缺口一条没少——
+    以前停因在 NOT_A_REAL_TRY 里 no_progress 永远不涨，一小时一趟开一整天；现在连着 3 次就停、进问题面板。"""
+    setup_env(tmp_path, monkeypatch)
+    top = [_floor("c1", 9, 2)] + [_floor(f"c{i}", 1, 1) for i in range(2, 11)]
+    _ingest(monkeypatch, capsys, _raw(top))
+    n = {"i": 1}
+
+    def deeper(*a, **k):   # 每次多滚出几十个一级楼，要补的 c1 一条没展开
+        n["i"] += 1
+        floors = top + [_floor(f"x{j}", 0, 0) for j in range(20 * n["i"])]
+        return _raw(floors, cl={"floor_limit": 10, "stop_reason": "cancelled", "replies_partial": []})
+    monkeypatch.setattr(xhs, "fetch_detail", deeper)
+    for _ in range(comment_fill.FRUITLESS_LIMIT):
+        comment_fill.fill_one(ITEM)
+    state = comment_fill.load_state("xiaohongshu", NOTE_ID)
+    assert state["stuck"] is True and state["fruitless"] == comment_fill.FRUITLESS_LIMIT
+    rows = [r for r in problems.load() if r.get("step") == comment_fill.STEP]
+    assert len(rows) == 1 and "还缺 7 条" in rows[0]["reason"]
+    assert comment_fill.survey(now=_later(monkeypatch, 600))["pending"] == 0
+
+
+def test_reader_own_pause_is_not_fruitless(tmp_path, monkeypatch, capsys):
+    """读取组件自己没点（楼中楼闸 / 限频 / 风控）不算白开。"""
+    setup_env(tmp_path, monkeypatch)
+    top = [_floor("c1", 9, 2)] + [_floor(f"c{i}", 1, 1) for i in range(2, 11)]
+    _ingest(monkeypatch, capsys, _raw(top))
+    n = {"i": 1}
+
+    def paused(*a, **k):   # 读取组件的楼中楼闸关着：滚了、没点
+        n["i"] += 1
+        return _raw(top + [_floor(f"x{j}", 0, 0) for j in range(20 * n["i"])], cl={
+            "floor_limit": 10, "stop_reason": "sub_paused", "replies_partial": [
+                {"floor": 1, "comment_id": "c1", "shown": 9, "loaded": 2, "missing": 7, "reason": "sub_paused"}]})
+    monkeypatch.setattr(xhs, "fetch_detail", paused)
+    for _ in range(comment_fill.FRUITLESS_LIMIT + 1):
+        comment_fill.fill_one(ITEM)
+    state = comment_fill.load_state("xiaohongshu", NOTE_ID)
+    assert not state.get("stuck") and not state.get("fruitless")
+
+
+def test_same_note_opened_at_most_n_times_a_day(tmp_path, monkeypatch, capsys):
+    """1126：同一篇 24 小时内后台最多开 DAILY_OPENS_PER_NOTE 次（以前只有隔 45 分钟）。"""
+    setup_env(tmp_path, monkeypatch)
+    _ingest(monkeypatch, capsys, _raw([_floor("c1", 9, 2)]))
+    now = datetime.now().astimezone()
+    state = comment_fill.load_state("xiaohongshu", NOTE_ID)
+    state["history"] = [{"at": (now - timedelta(hours=h)).isoformat(timespec="seconds")} for h in (20, 10, 2)]
+    state["last_at"] = state["history"][-1]["at"]
+    comment_fill.save_state("xiaohongshu", NOTE_ID, state)
+    monkeypatch.setattr(comment_fill, "DAILY_OPENS_PER_NOTE", 3)
+    sv = comment_fill.survey(now=now + timedelta(hours=1))
+    assert sv["ready"] == [] and [e["item_id"] for e in sv["cooling"]] == [ITEM]
+    assert sv["cooling"][0]["eligible_at"] == (now - timedelta(hours=20) + timedelta(hours=24)).isoformat(timespec="seconds")
+    sv = comment_fill.survey(now=now + timedelta(hours=5))
+    assert [e["item_id"] for e in sv["ready"]] == [ITEM]

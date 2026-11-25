@@ -44,6 +44,13 @@ FILL_GAP_MIN = 45           # 同一篇两次开页至少隔这么久（0926 实
 WORK_MIN = int(os.environ.get("LWA_WORK_MIN") or 60)
 REST_MIN = int(os.environ.get("LWA_REST_MIN") or 30)
 NO_PROGRESS_LIMIT = 3       # 连着这么多次续读都没多拿到 → 不再自动续，进问题面板（照实说原因）
+# 1126：只展开某几楼（expand）时，连着这么多次开了页、缺口一条没少（不管停因是不是「预算到 / 被取消」）也算补不上。
+# 11-25 那篇 1916 条评论的热帖：要补的 3 楼早排到很深，每次滚 7 分钟、翻 700 多楼、预算到点 cancelled——停因在 NOT_A_REAL_TRY 里，
+# no_progress 永远不涨，一小时一趟开了一整天。只有读取组件自己没点（楼中楼闸 / 限频 / 风控）的不算。
+FRUITLESS_LIMIT = 3
+NOT_OUR_TRY = {"sub_paused", "throttled", "risk"}
+# 1126：同一篇 24 小时内后台最多开这么多次（以前只有「隔 45 分钟」，一天能开二十几次）。手动「再试一次」不受管。
+DAILY_OPENS_PER_NOTE = int(os.environ.get("LWA_FILL_OPENS_PER_DAY") or 3)
 SETTLED_REASONS = ("count_mismatch",)   # 读取组件说「展开到底了，原站显示的数比能看到的多（删除 / 折叠）」：读多少次都一样，不算缺口
 STATE_NAME = "comments-fill.json"
 STATUS_NAME = "comments-fill-status.json"
@@ -538,8 +545,12 @@ def survey(floors: int | None = None, now: datetime | None = None, gap_min: int 
         missing += sc["missing"]
         last = last_open(source, state)
         recent = opens_within(state, window[0], now) if window else []
+        today = opens_within(state, 24 * 60, now) if DAILY_OPENS_PER_NOTE > 0 else []
         if last and now - last < timedelta(minutes=gap):
             entry["eligible_at"] = (last + timedelta(minutes=gap)).isoformat(timespec="seconds")
+            cooling.append(entry)
+        elif len(today) >= DAILY_OPENS_PER_NOTE > 0:
+            entry["eligible_at"] = (today[-DAILY_OPENS_PER_NOTE] + timedelta(hours=24)).isoformat(timespec="seconds")
             cooling.append(entry)
         elif window and len(recent) >= window[1]:
             entry["eligible_at"] = (recent[-window[1]] + timedelta(minutes=window[0])).isoformat(timespec="seconds")
@@ -689,6 +700,15 @@ def fill_one(item_id: str, *, floors: int | None = None, verbose: bool = False, 
         state["no_progress"] = _int(state.get("no_progress")) + 1
     else:
         state["no_progress"] = _int(state.get("no_progress"))  # 这次没真去点（闸关着 / 预算）：不加也不清
+    if mode == "expand":
+        # 1126：缺口一条没少就算白开（多滚出来的一级楼不算进展），读取组件自己没点的除外
+        stop = str(cl2.get("stop_reason") or "")
+        if sc2["missing"] < before_missing or bool(set(state.get("gone_floors") or []) - gone_before):
+            state["fruitless"] = 0
+        elif stop not in NOT_OUR_TRY and not (gap_reasons and gap_reasons <= NOT_OUR_TRY):
+            state["fruitless"] = _int(state.get("fruitless")) + 1
+    else:
+        state.pop("fruitless", None)
     if state.get("stuck") and progressed:
         for k in ("stuck", "stuck_floors", "stuck_at", "stuck_reason", "stuck_rounds"):
             state.pop(k, None)
@@ -702,15 +722,16 @@ def fill_one(item_id: str, *, floors: int | None = None, verbose: bool = False, 
     mode2, _ = plan_fill(sc2)
     if mode2 is None:
         _settle(source_key, source_id, state, item_id, problems)
-    elif state["no_progress"] >= NO_PROGRESS_LIMIT:
+    elif state["no_progress"] >= NO_PROGRESS_LIMIT or _int(state.get("fruitless")) >= FRUITLESS_LIMIT:
         main = max(sc2["gaps"], key=lambda g: g["missing"])["reason"] if sc2["gaps"] else str(cl2.get("stop_reason") or "")
         why = reason_text(main)
         rounds = _int(state.get("stuck_rounds")) + (1 if state.get("stuck") else 0)
         state.update(stuck=True, stuck_floors=floors, stuck_at=now, stuck_reason=why, stuck_rounds=rounds)
         save_state(source_key, source_id, state)
         days = STUCK_RETRY_DAYS[min(rounds, len(STUCK_RETRY_DAYS) - 1)]
+        tries = max(state["no_progress"], _int(state.get("fruitless")))
         problems.report(STEP, CODE_INCOMPLETE,
-                        f"{floors_label(floors)}的楼中楼还缺 {sc2['missing']} 条：{why}；连着 {state['no_progress']} 次续读都没多拿到，"
+                        f"{floors_label(floors)}的楼中楼还缺 {sc2['missing']} 条：{why}；连着 {tries} 次续读都没多拿到，"
                         f"{days} 天后自动再试（不放弃）",
                         item_id=item_id, title=title, action="retry_later", missing=sc2["missing"])
     else:
@@ -729,6 +750,7 @@ def fill_one(item_id: str, *, floors: int | None = None, verbose: bool = False, 
 def _settle(source_key: str, source_id: str, state: dict[str, Any], item_id: str, problems) -> None:
     """补齐了：清掉「补不上」标记，问题面板那条标已解决。"""
     state["no_progress"] = 0
+    state.pop("fruitless", None)
     state["done_at"] = _now().isoformat(timespec="seconds")
     for k in ("stuck", "stuck_floors", "stuck_at", "stuck_reason"):
         state.pop(k, None)
