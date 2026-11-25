@@ -389,6 +389,17 @@ def atomic_write_text(path: Path, text: str) -> Path:
     return atomic_write_bytes(path, text.encode("utf-8"))
 
 
+def write_text_if_changed(path: Path, text: str) -> bool:
+    """Only replace changed UTF-8 bytes; preserve mtime when content is identical."""
+    try:
+        if path.read_bytes() == text.encode("utf-8"):
+            return False
+    except FileNotFoundError:
+        pass
+    atomic_write_text(path, text)
+    return True
+
+
 def write_json(path: Path, payload) -> Path:
     return atomic_write_text(
         path, json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=False) + "\n"

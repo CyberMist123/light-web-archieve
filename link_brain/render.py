@@ -1724,7 +1724,7 @@ def render_object(
     if target and visible_path.resolve() != clean_path.resolve():
         meta["visible_note_pinned"] = True
 
-    storage.atomic_write_text(
+    storage.write_text_if_changed(
         visible_path,
         render_visible_md(
             source=source_doc,
@@ -1737,7 +1737,7 @@ def render_object(
     )
 
     derived_dir.mkdir(parents=True, exist_ok=True)
-    storage.atomic_write_text(
+    storage.write_text_if_changed(
         derived_dir / "agent.md",
         render_agent_md(
             source=source_doc, vision=vision_doc, meta=meta, extracted=extracted

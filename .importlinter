@@ -138,6 +138,9 @@ forbidden_modules =
     link_brain.cli
 ignore_imports =
     link_brain.sources.xiaohongshu.albums -> link_brain.catalog
+    # Comment/status updates use pure rendering; never invoke vision through catch.
+    link_brain.sources.xiaohongshu.comment_fill -> link_brain.render
+    link_brain.sources.xiaohongshu.restricted -> link_brain.render
     link_brain.sources.xiaohongshu.comment_fill -> link_brain.catalog
     link_brain.sources.xiaohongshu.comment_fill -> link_brain.nightly
     link_brain.sources.xiaohongshu.favorites -> link_brain.catalog

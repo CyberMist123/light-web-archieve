@@ -467,6 +467,7 @@ def after_verify(source_id: str, outcome: dict[str, Any], *, spawn: Callable[[],
             except Exception:  # noqa: BLE001
                 pass
         return {**outcome, "requeued": False}
+    had_notice = view(sid) is not None
     st["verified_at"] = _iso()
     st["recapture"] = {"queued_at": _iso(), "comments": "后台补评论（同一篇隔 45 分钟再开）", "attachments": "今晚 4 点补附件"}
     save(sid, st)
@@ -484,8 +485,9 @@ def after_verify(source_id: str, outcome: dict[str, Any], *, spawn: Callable[[],
     except Exception as exc:  # noqa: BLE001
         errors.append(f"spawn: {exc}")
     try:
-        from ... import catch as catch_mod
-        catch_mod._ensure_rendered(SOURCE, sid, force=True, extract=False)
+        from ... import render as render_mod
+        if had_notice:
+            render_mod.render_object(SOURCE, sid)
     except Exception as exc:  # noqa: BLE001 - 笔记页那一行下次渲染会跟上
         errors.append(f"render: {exc}")
     for e in errors:

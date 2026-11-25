@@ -64,6 +64,8 @@ def test_render_crash_during_visible_write_keeps_previous_note(tmp_path, monkeyp
             raise KeyboardInterrupt("写可见 md 时被杀")
         return real(path, data)
 
+    original_render = render_mod.render_visible_md
+    monkeypatch.setattr(render_mod, "render_visible_md", lambda **kw: original_render(**kw) + "\nchanged\n")
     monkeypatch.setattr(storage, "atomic_write_bytes", killed)
     with pytest.raises(KeyboardInterrupt):
         render_mod.render_object(row["source"], row["source_id"])

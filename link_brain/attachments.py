@@ -104,7 +104,8 @@ def grab_after_ingest(source_key: str, source_id: str, *, budget_left=None) -> s
             return ""
         outcome = download_for_object(source_key, source_id, verbose=True, budget_left=budget_left)
         from . import index as index_mod, render as render_mod
-        render_mod.render_object(source_key, source_id)
+        if any(r["status"] == "downloaded" for r in outcome["results"]):
+            render_mod.render_object(source_key, source_id)
         meta = storage.read_json(object_dir / "meta.json")
         conn = index_mod.connect()
         try:
@@ -292,7 +293,7 @@ def mark_conversion(source_key: str, source_id: str, doc_id: str, note: str | No
     return next_at
 
 
-def convert_downloads(source_key, source_id):
+def convert_downloads(source_key, source_id, *, results=None):
     from .pdftext import convert_object_attachments
     try:
         rows = convert_object_attachments(source_key, source_id)
@@ -300,6 +301,8 @@ def convert_downloads(source_key, source_id):
         msg = f"附件转换出错：{type(exc).__name__}: {exc}"
         print(msg, file=sys.stderr)
         return [msg]
+    if results is not None:
+        results.extend(rows)
     errors = [r.get("note", "转换失败") for r in rows if r["status"] == "failed"]
     if errors:
         print("附件已保存，但正文转换失败：" + "; ".join(errors), file=sys.stderr)
@@ -836,9 +839,11 @@ def _run(args, budget_left=None) -> int:
                 # （账号类 NEEDS_HUMAN 推一次，其余 TRANSIENT 只记）
                 if r.get("code") or _looks_blocked(source_key, message):
                     account_blocked = True
-        if convert_downloads(source_key, source_id):
+        converted = []
+        if convert_downloads(source_key, source_id, results=converted):
             failed = convert_failed = True
-        render_mod.render_object(source_key, source_id)
+        if any(r["status"] == "downloaded" for r in outcome["results"]) or any(r["status"] == "ok" for r in converted):
+            render_mod.render_object(source_key, source_id)
         meta_now = storage.read_json(storage.object_dir(source_key, source_id) / "meta.json")
         if meta_now.get("attachments_status"):
             conn2 = index_mod.connect()
@@ -871,9 +876,11 @@ def _run(args, budget_left=None) -> int:
             if not any(r["status"] == "failed" for r in again["results"]):
                 gone = set(lines_of.get((source_key, source_id), []))
                 problem_lines[:] = [x for x in problem_lines if x not in gone]
-            if convert_downloads(source_key, source_id):
+            converted = []
+            if convert_downloads(source_key, source_id, results=converted):
                 failed = convert_failed = True
-            render_mod.render_object(source_key, source_id)
+            if any(r["status"] == "downloaded" for r in again["results"]) or any(r["status"] == "ok" for r in converted):
+                render_mod.render_object(source_key, source_id)
             _sync_index_status(source_key, source_id)
         if not problem_lines and not convert_failed:
             failed = False   # 第二轮全补上了：这次算成功

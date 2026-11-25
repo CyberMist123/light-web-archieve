@@ -572,7 +572,7 @@ def fill_one(item_id: str, *, floors: int | None = None, verbose: bool = False, 
     记续读状态，补齐了消问题、连着补不上进问题面板，最后重渲染可见页。碰号：调用方要拿着账号锁。
 
     manual=True（用户点的「再试一次 / 现在抓全部评论」）：不看 45 分钟间隔、不看「已放弃」，照跑一次。"""
-    from ... import catch as catch_mod, ingest as ingest_mod, index as index_mod, problems
+    from ... import render as render_mod, ingest as ingest_mod, index as index_mod, problems
     floors = floors or floor_target()
     conn = index_mod.connect()
     try:
@@ -584,6 +584,7 @@ def fill_one(item_id: str, *, floors: int | None = None, verbose: bool = False, 
     source_key, source_id = row["source"], row["source_id"]
     meta, source = current_source(source_key, source_id)
     state = load_state(source_key, source_id)
+    before_view = view_for_render(source, state)
     sc = scope(source, floors, state)
     mode, targets = plan_fill(sc)
     title = (source.get("note") or {}).get("title") or meta.get("title") or ""
@@ -629,7 +630,8 @@ def fill_one(item_id: str, *, floors: int | None = None, verbose: bool = False, 
             item_id=item_id, via="comments.fill", detail=str(exc)[:200])
         if not opened:
             try:
-                catch_mod._ensure_rendered(source_key, source_id, force=True, extract=False)
+                if before_view != view_for_render(source, state):
+                    render_mod.render_object(source_key, source_id)
             except Exception as rexc:  # noqa: BLE001 - 笔记页那一行下次渲染会跟上
                 print(f"[comments] 重渲染没成：{type(rexc).__name__}: {rexc}", file=sys.stderr)
             return {**base, "filled": False, "missing_after": sc["missing"], "restricted": True, "reason": restricted.TEXT}
@@ -714,7 +716,8 @@ def fill_one(item_id: str, *, floors: int | None = None, verbose: bool = False, 
     else:
         save_state(source_key, source_id, state)
     try:
-        catch_mod._ensure_rendered(source_key, source_id, force=True, extract=False)
+        if not summary.get("refreshed_unchanged") or before_view != view_for_render(source2, state):
+            render_mod.render_object(source_key, source_id)
     except Exception as exc:  # noqa: BLE001 - 渲染出意外不影响已经落盘的评论
         print(f"[comments] 重渲染没成（评论已存好）：{type(exc).__name__}: {exc}", file=sys.stderr)
     return {**base, "filled": not summary.get("refreshed_unchanged"), "missing_after": sc2["missing"],

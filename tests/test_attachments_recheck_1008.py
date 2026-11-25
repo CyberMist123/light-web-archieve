@@ -415,7 +415,7 @@ def test_all_retries_failed_ones_same_night(monkeypatch):
     monkeypatch.setattr(index_mod, "set_attachments_status", lambda *a: None)
     backend = types.SimpleNamespace(attempt_cost=lambda n: 1, blocked_message=lambda: "", looks_blocked=lambda m: False)
     monkeypatch.setattr(att, "_backend", lambda key: backend)
-    monkeypatch.setattr(att, "convert_downloads", lambda *a: False)
+    monkeypatch.setattr(att, "convert_downloads", lambda *a, **kw: False)
     monkeypatch.setattr(att, "_sync_index_status", lambda *a: None)
     monkeypatch.setattr(att, "_rebuild_catalog", lambda *a: True)
     monkeypatch.setattr(att, "describe_problem", lambda key, sid, name, msg: f"{sid} {name}：{msg}")

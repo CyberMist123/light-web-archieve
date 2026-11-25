@@ -220,7 +220,7 @@ def run(args) -> int:
             else:
                 failed = True
                 print(f"{source_id}  ✗ {r.get('note')}", file=sys.stderr)
-        if results:
+        if any(r["status"] == "ok" for r in results):
             render_mod.render_object(source_key, source_id)
     from .catalog import build
     build()

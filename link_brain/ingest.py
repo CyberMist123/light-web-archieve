@@ -800,7 +800,7 @@ def fetch_comments(target: str, *, floors: int | str = "all", verbose: bool = Fa
     RAW 只在内容有变化时出新版本），含楼中楼、评论图片、语音评论，完了重新渲染可见页。
     progress（1010）：见 progress_emitter——读评论区 / 合并 / 下图 / 写进笔记各报一次。
     """
-    from . import catch as catch_mod
+    from . import render as render_mod
     url = target
     if not target.startswith("http"):
         conn = index_mod.connect()
@@ -814,6 +814,10 @@ def fetch_comments(target: str, *, floors: int | str = "all", verbose: bool = Fa
         note = storage.read_json(storage.raw_dir(row["source"], row["source_id"], meta["current_version"]) / "source.json")["note"]
         url = f"https://www.xiaohongshu.com/explore/{row['source_id']}?xsec_token={note.get('xsec_token') or ''}"
     from . import comment_fill
+    before_view = None
+    if not target.startswith("http"):
+        _, source_before = comment_fill.current_source(row["source"], row["source_id"])
+        before_view = comment_fill.view_for_render(source_before, comment_fill.load_state(row["source"], row["source_id"]))
     if fill:
         if target.startswith("http"):
             raise FileNotFoundError("续读要给已归档的 item_id")
@@ -839,10 +843,13 @@ def fetch_comments(target: str, *, floors: int | str = "all", verbose: bool = Fa
                 raise
             if out.get("trashed"):
                 return {**out, "status": "trashed"}
+            _, source_after_fill = comment_fill.current_source(row["source"], row["source_id"])
+            view_after_fill = comment_fill.view_for_render(source_after_fill, comment_fill.load_state(row["source"], row["source_id"]))
             rep = _record_full_quietly(row)
             if progress:
                 progress("render", "写进笔记、刷新这一页")
-            catch_mod._ensure_rendered(xhs.SOURCE, row["source_id"], force=True, extract=False)
+            if view_after_fill != comment_fill.view_for_render(source_after_fill, comment_fill.load_state(row["source"], row["source_id"])):
+                render_mod.render_object(xhs.SOURCE, row["source_id"])
             _, source1 = comment_fill.current_source(row["source"], row["source_id"])
             return {**out, "resumed": True, "report": rep, "note_id": row["source_id"],
                     "comments": len(source1.get("comments") or []),
@@ -873,7 +880,8 @@ def fetch_comments(target: str, *, floors: int | str = "all", verbose: bool = Fa
                 progress=progress)
             if not opened:
                 try:
-                    catch_mod._ensure_rendered(xhs.SOURCE, sid, force=True, extract=False)
+                    if before_view != comment_fill.view_for_render(source_before, comment_fill.load_state(row["source"], sid)):
+                        render_mod.render_object(xhs.SOURCE, sid)
                 except Exception as rexc:  # noqa: BLE001 - 笔记页那一行下次渲染会跟上
                     print(f"[comments] 重渲染没成：{type(rexc).__name__}: {rexc}", file=sys.stderr)
                 raise xhs.NoteRestrictedError(restricted.TEXT) from exc
@@ -895,7 +903,12 @@ def fetch_comments(target: str, *, floors: int | str = "all", verbose: bool = Fa
         return summary
     if progress:
         progress("render", "写进笔记、刷新这一页")
-    catch_mod._ensure_rendered(xhs.SOURCE, summary["note_id"], force=True, extract=False)
+    after_view = None
+    if not target.startswith("http"):
+        _, source_after = comment_fill.current_source(row["source"], row["source_id"])
+        after_view = comment_fill.view_for_render(source_after, comment_fill.load_state(row["source"], row["source_id"]))
+    if not summary.get("refreshed_unchanged") or before_view != after_view:
+        render_mod.render_object(xhs.SOURCE, summary["note_id"])
     return summary
 
 

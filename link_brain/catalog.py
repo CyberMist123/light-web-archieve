@@ -862,7 +862,7 @@ def _counts(items: list[dict[str, Any]]) -> dict[str, Any]:
 def _write_if_changed(path: Path, text: str) -> bool:
     """内容一样就不写（1023：每次重建都重写页面 md → Obsidian 当文件改了 → Dataview 整页重画 = 刷屏）。"""
     try:
-        if path.read_text(encoding="utf-8") == text:
+        if path.read_bytes() == text.encode("utf-8"):
             return False
     except OSError:
         pass
