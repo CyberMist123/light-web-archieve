@@ -160,6 +160,32 @@ def repeat_pause(action: str, rows: Iterable[dict[str, Any]] | None = None,
             f"暂停到 {until.strftime('%m-%d %H:%M')}，免得同一种行为越撞越重"), until
 
 
+# 1126：收藏页签（读收藏列表 / 专辑列表 / 开专辑）是一家——小红书的验证挂在这个页签上（11-14 起一切过去就弹，
+# 框停在「题库加载中」）。没人看着时，这一家 72 小时内被拦过就先别进：被拦 1 次歇 COLLECT_COOLDOWN（当晚冷却自查后补跑的
+# 专辑同步也别再进），≥2 次照 repeat_pause 的倍数歇。人点的「立即同步」不受这个管（调用方只在无人值守时问）。
+COLLECT_ACTIONS = ("favorites", "boards", "board_notes")
+COLLECT_COOLDOWN = timedelta(hours=20)
+
+
+def collect_pause(rows: Iterable[dict[str, Any]] | None = None,
+                  now: datetime | None = None) -> tuple[str, datetime | None]:
+    """收藏页签要不要歇：(原因, 到几点)；不用歇返回 ("", None)。纯逻辑（rows 可传进来测）。"""
+    now = now or _now()
+    if rows is None:
+        rows = read(since=now - REPEAT_WINDOW)
+    hits = [r for r in rows if r.get("action") in COLLECT_ACTIONS and is_risk(r)
+            and (_ts(r) or now) >= now - REPEAT_WINDOW]
+    if not hits:
+        return "", None
+    last = max(_ts(r) or now for r in hits)
+    until = last + max(COLLECT_COOLDOWN, REPEAT_PAUSE * (len(hits) - 1))
+    if now >= until:
+        return "", None
+    codes = "、".join(sorted({str(r.get("error_code") or r.get("code")) for r in hits}))
+    return (f"收藏页签 72 小时内被小红书拦了 {len(hits)} 次（{codes}），夜里先不进收藏页签，"
+            f"歇到 {until.strftime('%m-%d %H:%M')}"), until
+
+
 ACTION_CN = {"favorites": "读收藏列表", "note": "开笔记", "comments": "读评论 / 楼中楼", "attachments": "下附件",
              "search_token": "搜标题找口令", "login_check": "查登录", "probe": "冷却后自查"}
 

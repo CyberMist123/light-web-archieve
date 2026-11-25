@@ -283,12 +283,19 @@ def _pause_and_clear(why: str, wait_s: float) -> bool:
     return True
 
 
+# 1126：收藏页签上的验证不自动解（读收藏列表 / 专辑）。11-14～11-25 每晚：切到收藏就弹验证 → 歇 5 分钟自动解除 → 重发
+# 必撞「收藏 10 分钟只读一次」→ 报「刚同步过」退出 0。验证从没人真过、夜跑以为正常、45 分钟冷却自查和两晚提醒都没触发，
+# 撞完还接着开专辑。这几条路由撞验证照旧抛出去：夜里由 night_captcha 冷却自查、连着两晚才叫人；白天当场叫人。
+NO_AUTO_CLEAR_ROUTES = ('/api/v1/favorites', '/api/v1/boards')
+
+
 def api(method: str, route: str, *, timeout: float = 45, body: dict | None = None) -> dict:
-    """调读取服务；撞到验证类熔断按 1028 的规矩歇 5 分钟、解除、再发一次（见上）。"""
+    """调读取服务；撞到验证类熔断按 1028 的规矩歇 5 分钟、解除、再发一次（见上；收藏页签那几条除外）。"""
     try:
         return _api_logged(method, route, timeout=timeout, body=body)
     except ReaderError as exc:
-        if route.startswith('/api/v1/risk/') or not _captcha_hold(exc) or not _pause_and_clear('撞到验证', CAPTCHA_PAUSE_S):
+        if route.startswith('/api/v1/risk/') or route.startswith(NO_AUTO_CLEAR_ROUTES) \
+                or not _captcha_hold(exc) or not _pause_and_clear('撞到验证', CAPTCHA_PAUSE_S):
             raise
     return api(method, route, timeout=timeout, body=body)
 

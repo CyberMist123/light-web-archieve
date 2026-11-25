@@ -71,11 +71,16 @@ def test_read_mode_rules(monkeypatch):
     assert favorites.read_mode(now=monday) == ("incremental", "")
     assert favorites.read_mode(force_full=True, now=monday)[0] == "full"
     _snapshot(["a"], days_ago=2, now=sunday)
+    monkeypatch.delenv("LWA_FAV_FULL_WEEKDAY", raising=False)
+    assert favorites.read_mode(now=sunday)[0] == "incremental", "1126 起默认不按星期加全量"
+    monkeypatch.setenv("LWA_FAV_FULL_WEEKDAY", "6")
     assert favorites.read_mode(now=sunday) == ("full", "每周一次的全量")
     monkeypatch.setenv("LWA_FAV_FULL_WEEKDAY", "-1")
     assert favorites.read_mode(now=sunday)[0] == "incremental"
     _snapshot(["a"], days_ago=7, now=monday)
-    assert favorites.read_mode(now=monday)[0] == "full", "上次全量超过 7 天"
+    assert favorites.read_mode(now=monday)[0] == "incremental", "1126：7 天不再逼全量"
+    _snapshot(["a"], days_ago=14, now=monday)
+    assert favorites.read_mode(now=monday) == ("full", "上次全量超过 14 天")
     _snapshot(["a"], days_ago=1, now=monday)
     favorites.mark_full_next("按名单抓连着失败")
     assert favorites.read_mode(now=monday)[0] == "full"

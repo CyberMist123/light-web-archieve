@@ -139,17 +139,37 @@ def test_captcha_hold_pauses_clears_and_retries(monkeypatch):
     monkeypatch.setattr(acc.time, "sleep", slept.append)
     monkeypatch.setattr(acc, "CAPTCHA_AUTO_MAX", 2)
     monkeypatch.setattr(acc, "_auto_cleared", 0)
-    assert acc.api("GET", "/api/v1/boards") == {"ok": 1}
-    assert calls == ["/api/v1/boards", "/api/v1/risk/clear", "/api/v1/boards"] and slept == [300]
+    route = "/api/v1/attachments/download"
+    assert acc.api("GET", route) == {"ok": 1}
+    assert calls == [route, "/api/v1/risk/clear", route] and slept == [300]
     state["fail"] = 5                                        # 一直撞：用完 2 次照旧抛
     with pytest.raises(acc.ReaderError):
-        acc.api("GET", "/api/v1/boards")
+        acc.api("GET", route)
     monkeypatch.setattr(acc, "_auto_cleared", 0)
     calls.clear()
     monkeypatch.setattr(acc, "_api_logged", lambda *a, **k: (_ for _ in ()).throw(acc.ReaderError("NOT_LOGGED_IN", "掉了")))
     with pytest.raises(acc.ReaderError):
-        acc.api("GET", "/api/v1/boards")
+        acc.api("GET", route)
     assert calls == []                                       # 掉登录不解除
+
+
+@pytest.mark.parametrize("route", ["/api/v1/favorites", "/api/v1/boards", "/api/v1/boards/notes?board_id=b1"])
+def test_collect_tab_captcha_is_not_auto_cleared(monkeypatch, route):
+    """1126：收藏页签上的验证不自动解——歇 5 分钟再发必撞「10 分钟只读一次」，还把撞验证伪装成「刚同步过」。"""
+    from link_brain.sources.xiaohongshu import accounts as acc
+    calls, slept = [], []
+
+    def fake(method, r, **kw):
+        calls.append(r)
+        raise acc.ReaderError("CAPTCHA_REQUIRED", "要验证")
+    monkeypatch.setattr(acc, "_api_logged", fake)
+    monkeypatch.setattr(acc, "_api", fake)
+    monkeypatch.setattr(acc.time, "sleep", slept.append)
+    monkeypatch.setattr(acc, "CAPTCHA_AUTO_MAX", 3)
+    monkeypatch.setattr(acc, "_auto_cleared", 0)
+    with pytest.raises(acc.ReaderError) as e:
+        acc.api("GET", route)
+    assert e.value.code == "CAPTCHA_REQUIRED" and calls == [route] and slept == []
 
 
 def test_check_risk_hold_waits_out_captcha_then_clears(monkeypatch):

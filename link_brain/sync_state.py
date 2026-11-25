@@ -261,7 +261,8 @@ def _record_locked(state, *, payload=None, message='', account=None, code=''):
                 status = {**keep, **{k: previous.get(k) for k in _CARRY if k in previous}}
                 storage.write_json(path(), status)
                 return status, False
-            status = {'state': 'ready', 'message': '刚刚同步过，本次跳过（每 10 分钟最多读一次收藏，稍后再试）',
+            status = {'state': 'ready',
+                      'message': payload.get('paused') or '刚刚同步过，本次跳过（每 10 分钟最多读一次收藏，稍后再试）',
                       'account': None, 'updated_at': now, 'last_success': before.get('last_success'),
                       'favorites': before.get('favorites'), 'synced': before.get('synced'), 'code': code, 'detail': ''}
             status.update({k: previous[k] for k in _CARRY if k in previous})

@@ -225,6 +225,16 @@ def sync(*, max_boards: int = 6, budget_min: float = 25, list_boards: bool = Tru
         _, unknown = pick_boards(data, boards)
         list_boards = list_boards and bool(unknown)   # 点名的本地都认得：不必进收藏页签读列表
     library: set[str] | None = None
+    if not boards:
+        # 1126：没人看着时，收藏页签最近被小红书拦过就不进（11-25 撞完验证还开了 6 个专辑、12 分钟）。用户点名的专辑照开。
+        from . import night_captcha
+        if night_captcha.unattended():
+            from ... import actionlog
+            why, _until = actionlog.collect_pause()
+            if why:
+                out["stopped"] = why
+                say(f"[albums] {why}，这次不开专辑")
+                return EXIT_OK, out
     try:
         with accounts.account_session("albums", wait_s=60):
             accounts.check_risk_hold()

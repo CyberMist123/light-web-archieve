@@ -29,7 +29,7 @@
 1011 增量读（作者本机：每晚把 1230 条收藏整份滚一遍，隔一晚撞一次滑块）：
 - 平时只读最新那一段：`POST /api/v1/favorites` 带已知 id（上次全量名单 + 已在库的 + 回收站里的），读取服务从最新往下
   连着碰到 `LWA_FAV_STOP_KNOWN`（默认 20）篇已知的就停（stop_reason=known_streak，`incremental=true`）；
-- 全量（滚到底）只在：每周一次（`LWA_FAV_FULL_WEEKDAY`，默认周日；-1 = 不按星期）、上次全量超过 7 天、
+- 全量（滚到底）只在：上次全量超过 14 天（1126 起；以前 7 天）、每周那天（`LWA_FAV_FULL_WEEKDAY`，1126 起默认 -1 = 不按星期）、
   没有全量名单、上一晚按名单抓连着失败（口令可能过期了）、或明确要（`--full`）。全量负责：名单（判删除 / 补积压）、
   口令刷新、条数基准；
 - 全量名单存在 `_archive/fav-list.json`（最新在前）：增量那晚的待抓清单 = 读到的最新一段 + 名单里其余的（积压从这里接着补，
@@ -53,6 +53,7 @@ from ... import domain, sync_state, synclog
 from ... import ingest as ingest_mod, read as read_mod
 from . import adapter as xhs
 from . import accounts
+from . import night_captcha
 
 EXIT_OK = 0
 EXIT_ERROR = 1
@@ -87,8 +88,13 @@ SOFT_STOP_TEXT = {
 
 FAV_LIST_NAME = "fav-list.json"
 STOP_KNOWN_DEFAULT = 20
-FULL_MAX_DAYS = 7
-FULL_WEEKDAY_DEFAULT = 6            # 周日（datetime.weekday()：周一 = 0）
+# 1126：完整滚到底（1400+ 条、滚 140 多下、7 分钟）是撞验证最可疑的一步（10 月初每晚全量隔天一撞；10-25 / 11-01 / 11-13
+# 都是滚到半路被拦）。改成每 14 天一次、默认不再按星期加一次；按名单补抓的口令照旧只认 7 天内的名单（SNAPSHOT_FRESH_DAYS）。
+FULL_MAX_DAYS = 14
+FULL_WEEKDAY_DEFAULT = -1           # 不按星期（设 0–6 = 每周那天再加一次，datetime.weekday()：周一 = 0）
+SNAPSHOT_FRESH_DAYS = 7
+# 1126：一天（24 小时）里最多读几次收藏列表（不管谁点的；限频挡回来的不算）。11-01 那天 3 个半小时读了 6 次，之后就一切就弹验证。
+READS_PER_DAY_DEFAULT = 4
 SNAPSHOT_FIELDS = ("note_id", "xsec_token", "url", "title", "type", "author", "author_id")
 
 
@@ -154,6 +160,26 @@ def read_mode(*, force_full: bool = False, now: datetime | None = None) -> tuple
     if 0 <= weekday <= 6 and now.weekday() == weekday and full_at.date() != now.date():
         return "full", "每周一次的全量"
     return "incremental", ""
+
+
+def reads_today(now: datetime | None = None) -> int:
+    """过去 24 小时读了几次收藏列表（用号行为日志；限频挡回来的不算，读不到日志算 0）。"""
+    now = now or datetime.now().astimezone()
+    try:
+        from ... import actionlog
+        rows = actionlog.read(since=now - timedelta(hours=24))
+    except Exception:  # noqa: BLE001
+        return 0
+    return sum(1 for r in rows if r.get("action") == "favorites" and str(r.get("code") or "") != "RATE_LIMITED")
+
+
+def read_cap_reason(now: datetime | None = None) -> str:
+    """一天的读收藏次数用完了就回一句原因；没用完回 ""。"""
+    cap = _env_int("LWA_FAV_READS_PER_DAY", READS_PER_DAY_DEFAULT)
+    if cap <= 0:
+        return ""
+    n = reads_today(now)
+    return f"24 小时内已经读过 {n} 次收藏列表（上限 {cap} 次，读多了容易弹验证），这次先不读" if n >= cap else ""
 
 
 def known_ids() -> set[str]:
@@ -596,7 +622,7 @@ def sync_favorites(
         snap = load_snapshot()
         full_at = _parse_ts(snap.get("full_at"))
         if not snap.get("items") or full_at is None or \
-                datetime.now().astimezone() - full_at >= timedelta(days=FULL_MAX_DAYS):
+                datetime.now().astimezone() - full_at >= timedelta(days=SNAPSHOT_FRESH_DAYS):
             note = "还没有新近的收藏名单（7 天内读过全量才有），这次不按名单补抓"
             print(f"[sync-favorites] {note}", file=sys.stderr)
             return {"favorites": 0, "synced": 0, "items": [], "read_mode": "snapshot", "note": note}
@@ -959,7 +985,8 @@ def _exit_code(payload: dict[str, Any]) -> int:
     items = payload.get("items") or []
     blocked = [x for x in items if x.get("status") == "blocked"]
     if blocked and all(x.get("code") == "RATE_LIMITED" for x in blocked):
-        print("sync-favorites: 刚同步过（收藏每 10 分钟最多读一次），这次跳过，稍后再试", file=sys.stderr)
+        print(f"sync-favorites: {payload['paused']}" if payload.get("paused")
+              else "sync-favorites: 刚同步过（收藏每 10 分钟最多读一次），这次跳过，稍后再试", file=sys.stderr)
         return EXIT_OK
     if blocked and all(x.get("code") == "XHS_RATE_LIMITED" for x in blocked):
         # 1015：限频冷却中——照旧退出 5（夜跑据此今晚不再开页、交给 captcha-recover 等冷却到点），但不是要人处理
@@ -983,6 +1010,28 @@ def _exit_code(payload: dict[str, Any]) -> int:
     if payload.get("deferred_reason") == "budget":
         print(f"sync-favorites: 今天先到这，剩 {payload.get('deferred')} 篇明天继续", file=sys.stderr)
     return EXIT_OK
+
+
+COLLECT_PAUSE_ASK = "方便时在设置里点「打开验证」，窗口里点一下「收藏」页签、出现滑块就拖完再关窗，然后点「立即同步」"
+
+
+def _collect_paused(why: str, *, ask: bool = True) -> tuple[int, dict[str, Any]]:
+    """收藏页签歇着 / 今天读够了：这次不读列表。状态照「这次没读」记（不冲掉之前的状态、不改上次成功）。
+    ask = 被拦了要人过验证：另在 sync.favorites 登记一条（同 key 没解决不重推；下次真读到收藏自动解决）。"""
+    text = f"{why}；{COLLECT_PAUSE_ASK}" if ask else why
+    print(f"[sync-favorites] {why}", file=sys.stderr)
+    payload = {"favorites": 0, "synced": 0, "code": "RATE_LIMITED", "paused": text,
+               "items": [{"item_id": None, "status": "blocked", "url": None, "error": text, "code": "RATE_LIMITED"}]}
+    synclog.error("sync-favorites", text, "RATE_LIMITED")
+    if ask:
+        try:
+            from ... import problems
+            problems.report("sync.favorites", "NEEDS_HUMAN.CAPTCHA_REQUIRED", text)
+        except Exception as exc:  # noqa: BLE001 - 登记不上不影响这次跳过
+            print(f"[sync-favorites] 问题记录没写上（{errtext(exc)}）", file=sys.stderr)
+    if not sync_state.running_elsewhere():
+        sync_state.record("finished", payload=payload)
+    return _exit_code(payload), payload
 
 
 def _run(args) -> tuple[int, dict[str, Any]]:
@@ -1014,6 +1063,17 @@ def _run(args) -> tuple[int, dict[str, Any]]:
             from ... import problems
             problems.report_blocked("sync.favorites", hcode, text)
         return _exit_code(payload), payload
+
+    # ①b 1126：没人看着时，收藏页签最近被小红书拦过就先别进（不读列表；按名单补抓不进收藏页签，照跑）
+    if not getattr(args, "from_snapshot", False) and night_captcha.unattended():
+        from ... import actionlog
+        why, _until = actionlog.collect_pause()
+        if why:
+            return _collect_paused(why)
+    if not getattr(args, "from_snapshot", False):
+        cap = read_cap_reason()
+        if cap:
+            return _collect_paused(cap, ask=False)
 
     # ② 账号锁（B-6）：拿不到就退出 6，不碰状态文件（那是正在跑的那一趟的）
     try:
@@ -1069,7 +1129,7 @@ def run(args) -> int:
     new = len(payload.get('fetched_new') or [])
     blocked = [item for item in items if item.get('status') == 'blocked']
     if blocked and all(item.get('code') == 'RATE_LIMITED' for item in blocked):
-        message = '刚同步过（收藏每 10 分钟最多读一次），这次跳过'
+        message = payload.get('paused') or '刚同步过（收藏每 10 分钟最多读一次），这次跳过'
     elif code == EXIT_PARTIAL:
         message = f'这次只读到一部分收藏：读到的已入库（新收 {new} 篇），原因见同步记录'
     elif code == EXIT_NEEDS_HUMAN:
