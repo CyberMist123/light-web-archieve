@@ -432,12 +432,18 @@ def _select(rows: list[dict[str, Any]], *, key: str | None, since: str | None, a
             now: datetime) -> list[tuple[dict[str, Any], dict[str, Any]]]:
     picked: list[tuple[dict[str, Any], dict[str, Any]]] = []
     since_dt = _parse(since) if since else None
-    target = next((r for r in rows if r["key"] == key), None) if key else None
+    fold_code = key[len(problems.FOLD_PREFIX):] if key and str(key).startswith(problems.FOLD_PREFIX) else None
+    target = next((r for r in rows if r["key"] == key), None) if (key and not fold_code) else None
     for r in rows:
         if r.get("step") == SELF_STEP:
             continue
         p = plan(r, now)
         if key:
+            if fold_code:
+                if (r.get("code") == fold_code and r.get("item_id")
+                        and not r.get("hidden") and not problems.is_hidden(r) and p["kind"] == "run"):
+                    picked.append((r, p))
+                continue
             if target is None:
                 break
             if r["key"] == key and (p["kind"] == "run" or (p["kind"] == "wait" and p.get("action") == "restore")):

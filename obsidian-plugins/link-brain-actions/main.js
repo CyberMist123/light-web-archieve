@@ -12042,7 +12042,14 @@ var require_problems_ui = __commonJS({
         }
         const it = items.find((x) => x && (x.id === itemId || x.item_id === itemId));
         if (!it || !it.note) throw new Error("库里找不到这一篇（可能已经删了）");
-        await plugin.app.workspace.openLinkText(plugin.lbPath(it.note), "", false);
+        const target = plugin.lbPath(it.note);
+        const f = plugin.app?.vault?.getAbstractFileByPath?.(target) || plugin.app?.vault?.getAbstractFileByPath?.(it.note);
+        const leaf = f && plugin.app?.workspace?.getLeaf?.(false);
+        if (f && leaf && typeof leaf.openFile === "function") {
+          await leaf.openFile(f);
+          return;
+        }
+        await plugin.app.workspace.openLinkText(target, "", false);
       }
       function openExternal(url) {
         try {
@@ -12376,7 +12383,7 @@ var require_problems_ui = __commonJS({
           const line = row.createDiv({ cls: "lb-problem-line" });
           line.createSpan({ cls: "lb-problem-time", text: shortTime(x.ts) });
           line.createSpan({ cls: "lb-problem-title", text: x.title || x.step_label || x.step || "" });
-          line.createSpan({ cls: "lb-problem-label", text: x.label || x.code || "" });
+          if (!x.folded && (x.label || x.code)) line.createSpan({ cls: "lb-problem-label", text: x.label || x.code || "" });
           const act = actionText(x);
           if (act) line.createSpan({ cls: "lb-problem-action", text: act });
           if (Number(x.count) > 1) line.createSpan({ cls: "lb-problem-count", text: `${x.count} 次` });

@@ -4212,9 +4212,19 @@ function paintSync() {
   const nToday = countToday(platPool(), now);   // 1031：两个平台都有时只数小红书这边
   // 1031：「部分收藏未同步成功 · ReadError:」看不懂——只有异常名没有原因的，说成人话；部分没成功不叫「没成功」
   const bareErr = d => /^[A-Za-z]*Error:?\s*$/.test(String(d || '').trim());
+  const cleanDetail = d => {
+    const s = String(d || '').trim();
+    if (!s) return '';
+    if (bareErr(s)) return '读取服务连接中断了一下，下次同步自动补';
+    if (/inspected target navigated or closed|target closed|execution context was destroyed/i.test(s))
+      return '抓单篇时浏览器页签闪断了一下，下次同步自动补抓';
+    return s.replace(/请在 Link Brain 设置页检查状态，或运行 link-brain login。?\s*/g, '')
+      .replace(/MCP\s+\w+\s+说「([\s\S]*?)」/g, '$1').trim();
+  };
   const partial = st.message === '部分收藏未同步成功';
-  const why = stopped ? [st.label || regEntry(st.code)?.label || (st.state === 'blocked' ? '同步停下了，要你处理' : partial ? '有几篇这次没同步上' : '上次同步没成功'),
-    bareErr(st.detail) ? '读取服务连接中断了一下，下次同步自动补' : (st.detail || (partial ? '' : st.message) || '')].filter(Boolean) : [];
+  const needHuman = st.state === 'blocked' && (st.account || /^(NOT_LOGGED_IN|CAPTCHA_REQUIRED|ACCOUNT_RISK|RISK_HOLD|NOT_INSTALLED|ACCOUNT_BLOCKED)$/.test(String(st.code || '')));
+  const why = stopped ? [st.label || regEntry(st.code)?.label || (needHuman ? '同步停下了，要你处理' : partial ? '有几篇这次没同步上' : '上次同步中途停了一下'),
+    cleanDetail(st.detail || (partial ? '' : st.message) || '')].filter(Boolean) : [];
   // 摘要：下次 今天 21:04（1027：费用拆成自己的「Token 费用」模块）
   const nx = bigWhen(next);
   setSum(m, running ? [run.text] : stopped ? [st.state === 'failed' && partial ? '有几篇没同步上' : '同步停了'] : nx ? ['下次 ', [nx.join(' ')]] : ['下次 —']);

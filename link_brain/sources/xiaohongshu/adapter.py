@@ -138,8 +138,23 @@ def _find_in_group(exc: BaseException, kind: type) -> BaseException | None:
     return None
 
 
+# 单篇抓取时浏览器页签偶发闪断（CDP -32000 Inspected target navigated or closed 等）：只是这一篇重开一次或下次补抓，不是 18060 整服挂了
+TAB_GLITCH_HINTS = (
+    "inspected target navigated or closed", "-32000", "target closed",
+    "execution context was destroyed", "page crashed",
+)
+
+
+def looks_tab_glitch(text: str | None) -> bool:
+    """看起来像不像单篇抓取时浏览器页签自己闪断/跳转了一下（不是 18060 服务挂了）。"""
+    low = (text or "").lower()
+    return any(hint in low for hint in TAB_GLITCH_HINTS)
+
+
 def looks_service_down(text: str | None) -> bool:
     """看起来像不像"18060 那个服务/它的浏览器出事了"。"""
+    if looks_tab_glitch(text):
+        return False
     low = (text or "").lower()
     return any(hint.lower() in low for hint in SERVICE_DOWN_HINTS)
 
@@ -288,15 +303,19 @@ def parse_input(text: str, *, client: httpx.Client | None = None) -> dict[str, A
 
 
 def tool_error(tool: str, joined: str) -> AdapterError:
-    """MCP 工具报错文本 → 该抛哪种异常（风险码 > 1011 网页版限制 > 宽泛的「号出事」词 > 服务出事 > 普通失败）。"""
+    """MCP 工具报错文本 → 该抛哪种异常（风险码 > 1011 网页版限制 > 宽泛的「号出事」词 > 单篇页签闪断 > 服务出事 > 普通失败）。"""
     if RESTRICTED_MARKER in joined and not risk_code(joined):
         # 1011：只是这一篇（网页版要验证才给看），先于宽泛词判断——别把它当成号出事整批停车
         return NoteRestrictedError(f"这篇在小红书网页版要验证才能看（读取组件：{joined[:200]}）")
     if looks_blocked(joined):
         return _blocked_error(f"读取账号需要处理：请在 Link Brain 设置页检查并重新扫码。详情：{joined}", joined)
+    if looks_tab_glitch(joined):
+        return AdapterError("抓这篇时浏览器页签闪断了一下（下次同步会自动补抓）")
     if looks_service_down(joined):
-        return ServiceDownError(
+        err = ServiceDownError(
             f"读取服务暂不可用：请在 Link Brain 设置页检查状态，或运行 link-brain login。MCP {tool} 说「{joined}」")
+        err.code = "DISCONNECTED"
+        return err
     return AdapterError(f"MCP {tool} 报错: {joined}")
 
 
@@ -380,7 +399,14 @@ def _call_tool(tool: str, arguments: dict[str, Any], *, endpoint: str | None = N
             err.code = exc.code
             raise err from exc
     try:
-        return asyncio.run(_call_mcp(tool, arguments, endpoint=endpoint, timeout=timeout))
+        try:
+            return asyncio.run(_call_mcp(tool, arguments, endpoint=endpoint, timeout=timeout))
+        except AdapterError as first_err:
+            if not looks_tab_glitch(str(first_err)):
+                raise
+            import time as _t
+            _t.sleep(1.5)
+            return asyncio.run(_call_mcp(tool, arguments, endpoint=endpoint, timeout=timeout))
     except NeedsHumanError:
         raise
     except Exception as exc:  # noqa: BLE001 - 连不上 18060 是"服务出事了"，不是这条链接的问题
@@ -398,9 +424,11 @@ def _call_tool(tool: str, arguments: dict[str, Any], *, endpoint: str | None = N
             raise _blocked_error(f"读取账号需要处理：请在 Link Brain 设置页检查并重新扫码。详情：{text[:300]}",
                                  text) from exc
         if looks_service_down(text) or isinstance(exc, (OSError, ConnectionError)):
-            raise ServiceDownError(
+            err = ServiceDownError(
                 f"读取服务未连接：请在 Link Brain 设置页点击登录，或运行 link-brain login。详情：{text[:300]}"
-            ) from exc
+            )
+            err.code = "DISCONNECTED"
+            raise err from exc
         # 1012：别的异常原样抛 ExceptionGroup 的话，上层 `str(exc)` 只剩「unhandled errors in a TaskGroup
         # (1 sub-exception)」，同步记录里看不出真因（1011 全量测试 3 篇就是这样）。拆开：只有一个就抛它本身，
         # 多个就带上摊开的全文。

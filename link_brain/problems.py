@@ -1170,7 +1170,7 @@ def _catalog_titles(ids: set[str]) -> dict[str, str]:
 # 1017（作者：评论没补全多条合并一条就行）：同一种「一篇一条」的毛病，面板里 ≥2 篇就并成一条「N 篇…」，展开是每一篇
 # （各自的查看 / 打开验证）；某一篇修好（resolve）就从这条里撤掉，全撤完整条消失。诊断导出照旧一篇一行。
 FOLD_CODES = {
-    "PERMANENT.COMMENTS_INCOMPLETE": ("篇评论没补全", "楼中楼还没读全，后台在接着读；读全的那篇会自己从这里消失"),
+    "PERMANENT.COMMENTS_INCOMPLETE": ("篇评论没补全", "这几篇的楼中楼连着试了 3 次没展开完，后台不再自动重试；可点「再试一次」重抓，不想管就点「隐藏」"),
     "PERMANENT.NOTE_RESTRICTED": ("篇网页版打不开", "隔天重开还是打不开（号是好的，只是这几篇）：点那篇的「打开验证」，"
                                                 "在弹出的窗口里过一下验证、看到笔记后关窗；过了会自动补抓"),
 }
@@ -1195,9 +1195,11 @@ def fold_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         done.add(code)
         tail, hover = FOLD_CODES[code]
         out.append({**members[0], "key": FOLD_PREFIX + code, "item_id": None, "title": f"{len(members)} {tail}",
-                    "hover": hover, "reason": hover, "count": len(members), "folded": True,
+                    "label": "", "hover": hover, "reason": hover, "count": 1, "folded": True,
                     "ts": max(str(m.get("ts") or "") for m in members),
-                    "dismissable": all(m.get("dismissable") for m in members), "repairable": False,
+                    "dismissable": all(m.get("dismissable") for m in members),
+                    "repairable": any(m.get("repairable") for m in members),
+                    "repair_minutes": max(2, sum(int(m.get("repair_minutes") or 2) for m in members)),
                     "status_text": "", "repair_note": None, "repair_state": None, "evidence_id": None,
                     "items": [{"key": m["key"], "item_id": m["item_id"], "title": m.get("title") or m["item_id"],
                                "reason": m.get("reason") or ""} for m in members]})
@@ -1285,6 +1287,13 @@ def retire_wrong_account() -> int:
         n = resolve("login", code="NEEDS_HUMAN.WRONG_ACCOUNT")
         from . import sync_state
         n += sync_state.clear_legacy_wrong_account()
+        # 顺手把隔天前的单次问答回退（SKIPPED.FALLBACK）收掉，免得一直在问题面板挂着「未开启 · 1」
+        today = _now().date().isoformat()
+        for r in _fold(_read_rows()).values():
+            if (r.get("step") == "ask" and r.get("code") == "SKIPPED.FALLBACK"
+                    and not r.get("resolved_at") and str(r.get("ts") or "")[:10] < today):
+                n += resolve("ask", code="SKIPPED.FALLBACK")
+                break
         return n
     except Exception as exc:  # noqa: BLE001
         print(f"[problems] 旧的登错号没收掉（{errtext(exc)}）", file=sys.stderr)

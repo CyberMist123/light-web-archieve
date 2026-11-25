@@ -2304,6 +2304,13 @@ def _answer_qa(question, items, settings, history=None, source_ids=None, exclude
                 problems.report('ask', 'SKIPPED.FALLBACK', '问答挑选材料没成（模型没按格式回或接口抖了一下），已按检索顺序接着回答', action='skipped')
             except Exception:  # noqa: BLE001 - 记录失败不影响作答
                 pass
+        else:
+            try:
+                from . import problems
+                if problems.is_open('ask', None, 'SKIPPED.FALLBACK'):
+                    problems.resolve('ask', None, 'SKIPPED.FALLBACK')
+            except Exception:  # noqa: BLE001
+                pass
         if not selected and not selection_failed:
             # 小模型一篇都没挑：不再直接答「没有」，标题 / 标签 / 概要就写着这一问每个话题词的篇排前，交给作答模型核对
             selected = _meta_anchored(question, items, pool[:n])
