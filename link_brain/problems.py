@@ -826,8 +826,11 @@ def _consecutive_days(days: list[str], n: int, today: date) -> bool:
 
 def report(step: str, code: str, reason: str, *, item_id: str | None = None, title: str | None = None,
            action: str | None = None, next_at: str | None = None, evidence_id: str | None = None,
-           missing: int | None = None, _now_fn=None) -> dict[str, Any]:
+           missing: int | None = None, quiet: bool = False, _now_fn=None) -> dict[str, Any]:
     """登记一条问题，返回写进文件的那一行。推送判定在这里（见模块说明）。
+
+    quiet=True（1126）：这次只进列表、不当场推（没人看着的夜里登记的要人处理的事——作者 1011：夜里别叫醒她）；
+    行不标 notified，之后同一 key 再登记（不带 quiet）照常推一次。
 
     码格式不对抛 BadCode（调用方写错码是 bug，要在测试里炸出来）；写盘失败不抛，返回的行带 written=False。"""
     full = normalize(code)
@@ -860,6 +863,8 @@ def report(step: str, code: str, reason: str, *, item_id: str | None = None, tit
             push = True  # 1008（作者：撞验证「当时就通知」）：上一次推过之后又撞了一次新的，照样当场推
         if push and sub == "RISK_HOLD" and _hold_cause_open([r for r in folded.values() if r.get("notified")]):
             push = False  # 1019 作者：掉登录 / 验证那条已经推过，「熔断中」是同一件事，不再推第二条
+        if push and quiet:
+            push = False
         if push and sub in DELAYED_PUSH and len(days) < DELAYED_PUSH_DAYS:
             push = False  # key 失效 / 欠费：产品规则「连续几晚没修好」才推；先进列表（橙色计数照样有）
         row.pop("notified", None)

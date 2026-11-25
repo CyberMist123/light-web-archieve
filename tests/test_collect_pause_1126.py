@@ -70,6 +70,7 @@ def test_unattended_sync_skips_list_and_asks_for_verification(env, monkeypatch, 
     assert st["last_success"] == before["last_success"] and "收藏页签" in st["message"], "这次没读：不改上次成功、照实说"
     rows = [r for r in problems.load() if r.get("step") == "sync.favorites" and not r.get("resolved_at")]
     assert [r["code"] for r in rows] == ["NEEDS_HUMAN.CAPTCHA_REQUIRED"]
+    assert not rows[0].get("notified") and env.alerts == [], "夜里只进列表，不当场推（作者 1011：别叫醒她）"
 
 
 def test_attended_sync_still_reads_while_paused(env, monkeypatch, capsys, recent_captchas):
@@ -117,3 +118,11 @@ def test_unattended_albums_skip_while_paused(monkeypatch):
     monkeypatch.setenv(night_captcha.ENV_UNATTENDED, "nightly")
     code, out = albums.sync(max_boards=6, sleep=lambda s: None)
     assert code == 0 and calls == [] and "收藏页签" in out["stopped"]
+
+
+def test_quiet_report_lists_without_pushing_then_pushes_once_later(env):
+    problems.report("sync.favorites", "NEEDS_HUMAN.CAPTCHA_REQUIRED", "夜里登记", quiet=True)
+    assert env.alerts == [] and [r["code"] for r in problems.load() if not r.get("resolved_at")] \
+        == ["NEEDS_HUMAN.CAPTCHA_REQUIRED"]
+    problems.report("sync.favorites", "NEEDS_HUMAN.CAPTCHA_REQUIRED", "白天又登记")
+    assert len(env.alerts) == 1

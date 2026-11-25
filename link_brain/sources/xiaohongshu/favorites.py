@@ -1026,7 +1026,8 @@ def _collect_paused(why: str, *, ask: bool = True) -> tuple[int, dict[str, Any]]
     if ask:
         try:
             from ... import problems
-            problems.report("sync.favorites", "NEEDS_HUMAN.CAPTCHA_REQUIRED", text)
+            # 只在没人看着的夜里才会歇：进列表、不当场推（作者 1011：夜里别叫醒她）
+            problems.report("sync.favorites", "NEEDS_HUMAN.CAPTCHA_REQUIRED", text, quiet=night_captcha.unattended())
         except Exception as exc:  # noqa: BLE001 - 登记不上不影响这次跳过
             print(f"[sync-favorites] 问题记录没写上（{errtext(exc)}）", file=sys.stderr)
     if not sync_state.running_elsewhere():
