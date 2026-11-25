@@ -546,11 +546,13 @@ def survey(floors: int | None = None, now: datetime | None = None, gap_min: int 
         last = last_open(source, state)
         recent = opens_within(state, window[0], now) if window else []
         today = opens_within(state, 24 * 60, now) if DAILY_OPENS_PER_NOTE > 0 else []
+        cap_at = today[-DAILY_OPENS_PER_NOTE] + timedelta(hours=24) if len(today) >= DAILY_OPENS_PER_NOTE > 0 else None
         if last and now - last < timedelta(minutes=gap):
-            entry["eligible_at"] = (last + timedelta(minutes=gap)).isoformat(timespec="seconds")
+            at = last + timedelta(minutes=gap)
+            entry["eligible_at"] = max(at, cap_at or at).isoformat(timespec="seconds")   # 两条都管着：照晚的说
             cooling.append(entry)
-        elif len(today) >= DAILY_OPENS_PER_NOTE > 0:
-            entry["eligible_at"] = (today[-DAILY_OPENS_PER_NOTE] + timedelta(hours=24)).isoformat(timespec="seconds")
+        elif cap_at:
+            entry["eligible_at"] = cap_at.isoformat(timespec="seconds")
             cooling.append(entry)
         elif window and len(recent) >= window[1]:
             entry["eligible_at"] = (recent[-window[1]] + timedelta(minutes=window[0])).isoformat(timespec="seconds")

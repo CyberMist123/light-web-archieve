@@ -438,3 +438,6 @@ def test_same_note_opened_at_most_n_times_a_day(tmp_path, monkeypatch, capsys):
     assert sv["cooling"][0]["eligible_at"] == (now - timedelta(hours=20) + timedelta(hours=24)).isoformat(timespec="seconds")
     sv = comment_fill.survey(now=now + timedelta(hours=5))
     assert [e["item_id"] for e in sv["ready"]] == [ITEM]
+    # 45 分钟间隔和一天上限同时管着：说晚的那个时刻
+    sv = comment_fill.survey(now=now - timedelta(hours=2) + timedelta(minutes=10))   # 刚开过 10 分钟
+    assert sv["cooling"][0]["eligible_at"] == (now + timedelta(hours=4)).isoformat(timespec="seconds")
