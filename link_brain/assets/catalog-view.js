@@ -5987,7 +5987,7 @@ LB.listen('esc', document, 'keydown', e => {
 
 // ── 首屏 ──
 cols = savedCols(); applyCols();
-await Promise.all([refreshProblems(), refreshBili()]);
+const statusReady = Promise.all([refreshProblems(), refreshBili()]);
 restoreTarget = savedScroll;   // 1017：要恢复的滚动位置附近的卡同步建好（restoreScroll 一次到位）
 const restoredWithPending = takePendingQuery();
 // 上次离开时防抖还没触发（输入框里的字和上次搜的不一样）：恢复后补跑一次
@@ -6036,6 +6036,7 @@ function takePendingArrange() {
 }
 takePendingArrange();
 if (app.workspace?.on && dv.component?.registerEvent) lbEvent(app.workspace, app.workspace.on('link-brain:catalog-arrange', () => takePendingArrange()));
+await statusReady;
 // 登记这一版 DOM：Dataview 下次重跑时版本没变就原样挂回；变了走 refresh（只换数据、卡片复用；失败不推进版本）
 LB.keep(wrap, { park: true, onAdopt: () => { leaving = false; LB.restoreFocus(search, 'search'); if (scrollTop > 0) LB.restoreScroll(scrollTop); }, version: await LB.data.version(), update: () => { syncPerf(); return refresh({ strict: true }); }, onReuse: () => {
   leaving = false;

@@ -82,7 +82,7 @@ def is_default_answer_prompt(custom: str) -> bool:
 CLI_PRESETS: list[dict[str, str]] = [
     {"id": "codex", "name": "Codex", "command": "codex exec --skip-git-repo-check -s read-only -c model_reasoning_effort=low -"},
     {"id": "claude", "name": "Claude Code（Sonnet）",
-     "command": "claude -p --model sonnet --permission-mode default "
+     "command": "claude -p --model sonnet --permission-mode default --no-session-persistence "
                 "--disallowedTools Bash,PowerShell,Write,Edit,NotebookEdit,WebFetch,WebSearch --strict-mcp-config"},
     {"id": "opencode", "name": "OpenCode", "command": "opencode run --pure"},
 ]

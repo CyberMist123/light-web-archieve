@@ -8,6 +8,7 @@ from __future__ import annotations
 import contextlib
 import errno
 import functools
+import hashlib
 import json
 import os
 import secrets
@@ -168,6 +169,195 @@ def ensure_raw_dir(source: str, source_id: str, version: int) -> Path:
     return target
 
 
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        while True:
+            chunk = fh.read(1024 * 1024)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest().lower()
+
+
+def _hardlink_replace(src_file: Path, dst_file: Path) -> bool:
+    """将 dst_file 原子替换为指向 src_file 的硬链接；同一文件或不支持硬链接时返回 False。"""
+    if not src_file.is_file() or not dst_file.is_file():
+        return False
+    try:
+        s1 = src_file.stat()
+        s2 = dst_file.stat()
+    except OSError:
+        return False
+    if s1.st_size != s2.st_size or s1.st_dev != s2.st_dev:
+        return False
+    if s1.st_ino and s1.st_ino == s2.st_ino:
+        return False
+    tmp = dst_file.parent / f".hl-{os.getpid()}-{secrets.token_hex(4)}"
+    try:
+        os.link(src_file, tmp)
+        os.replace(tmp, dst_file)
+        return True
+    except OSError:
+        try:
+            if tmp.exists():
+                tmp.unlink()
+        except OSError:
+            pass
+        return False
+
+
+def _raw_media_files(vdir: Path) -> list[Path]:
+    """收集单个 raw/vNNNN 目录下可硬链接复用的媒体/附件文件（跳过 JSON 元数据）。"""
+    out: list[Path] = []
+    assets_dir = vdir / "assets"
+    if assets_dir.is_dir():
+        for fp in sorted(assets_dir.iterdir()):
+            if fp.is_file():
+                out.append(fp)
+    for fp in sorted(vdir.iterdir()):
+        if fp.is_file() and fp.suffix.lower() != ".json":
+            out.append(fp)
+    return out
+
+
+def dedupe_staged_assets(source: str, source_id: str, staged_dir: Path) -> tuple[int, int]:
+    """发布新 RAW 版本前，将与旧版本同体积且同 SHA-256 的媒体文件替换为硬链接复用。"""
+    assets_dir = staged_dir / "assets"
+    if not assets_dir.is_dir():
+        return (0, 0)
+    staged_files = [fp for fp in sorted(assets_dir.iterdir()) if fp.is_file()]
+    if not staged_files:
+        return (0, 0)
+    staged_sizes = set()
+    for fp in staged_files:
+        try:
+            sz = fp.stat().st_size
+            if sz > 0:
+                staged_sizes.add(sz)
+        except OSError:
+            continue
+    if not staged_sizes:
+        return (0, 0)
+
+    obj = object_dir(source, source_id)
+    by_size: dict[int, list[tuple[Path, str | None]]] = {}
+    for _, vdir in sorted(version_dirs(source, source_id).items()):
+        if not is_complete_version(vdir):
+            continue
+        manifest_shas: dict[Path, str] = {}
+        try:
+            man = json.loads((vdir / "manifest.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            man = {}
+        for m in man.get("media") or []:
+            if not isinstance(m, dict) or m.get("download_status") != "ok":
+                continue
+            sha = str(m.get("sha256") or "").strip().lower()
+            rel = str(m.get("file") or "").strip()
+            if not sha or not rel:
+                continue
+            resolved = (obj / rel) if rel.startswith("raw/") else (vdir / rel)
+            manifest_shas[resolved.resolve()] = sha
+        for fp in _raw_media_files(vdir):
+            try:
+                sz = fp.stat().st_size
+            except OSError:
+                continue
+            if sz not in staged_sizes:
+                continue
+            by_size.setdefault(sz, []).append((fp, manifest_shas.get(fp.resolve())))
+
+    if not by_size:
+        return (0, 0)
+
+    hashed_prior: dict[Path, str] = {}
+    linked = 0
+    saved = 0
+    for new_f in staged_files:
+        try:
+            sz = new_f.stat().st_size
+        except OSError:
+            continue
+        cands = by_size.get(sz)
+        if not cands:
+            continue
+        try:
+            new_sha = _sha256_file(new_f)
+        except OSError:
+            continue
+        for old_f, man_sha in cands:
+            if man_sha and man_sha != new_sha:
+                continue
+            old_sha = hashed_prior.get(old_f)
+            if old_sha is None:
+                try:
+                    old_sha = _sha256_file(old_f)
+                except OSError:
+                    continue
+                hashed_prior[old_f] = old_sha
+            if old_sha == new_sha and _hardlink_replace(old_f, new_f):
+                linked += 1
+                saved += sz
+                break
+    return (linked, saved)
+
+
+def dedupe_object_raw_assets(obj_dir: Path) -> tuple[int, int]:
+    """扫描单个对象目录下所有已完成的 raw/vNNNN，将内容完全相同却多份落盘的文件转为硬链接。"""
+    raw_root = obj_dir / "raw"
+    if not raw_root.is_dir():
+        return (0, 0)
+    versions: list[tuple[int, Path]] = []
+    for p in raw_root.iterdir():
+        if p.is_dir() and p.name.startswith("v") and p.name[1:].isdigit() and is_complete_version(p):
+            versions.append((int(p.name[1:]), p))
+    if len(versions) < 2:
+        return (0, 0)
+    versions.sort(key=lambda kv: kv[0])
+
+    # 先按字节数预筛选：在全部版本里只出现 1 次的体积绝无可能重复，免去大视频无效算 hash
+    per_size: dict[int, int] = {}
+    all_files: list[tuple[int, Path]] = []
+    for _, vdir in versions:
+        for fp in _raw_media_files(vdir):
+            try:
+                sz = fp.stat().st_size
+            except OSError:
+                continue
+            if sz <= 0:
+                continue
+            per_size[sz] = per_size.get(sz, 0) + 1
+            all_files.append((sz, fp))
+
+    if not any(cnt >= 2 for cnt in per_size.values()):
+        return (0, 0)
+
+    seen: dict[tuple[int, str], tuple[Path, int]] = {}
+    linked = 0
+    saved = 0
+    for sz, fp in all_files:
+        if per_size.get(sz, 0) < 2:
+            continue
+        try:
+            sha = _sha256_file(fp)
+            ino = fp.stat().st_ino
+        except OSError:
+            continue
+        key = (sz, sha)
+        prev = seen.get(key)
+        if prev is None:
+            seen[key] = (fp, ino)
+            continue
+        canon_fp, canon_ino = prev
+        if ino and canon_ino and ino == canon_ino:
+            continue
+        if _hardlink_replace(canon_fp, fp):
+            linked += 1
+            saved += sz
+    return (linked, saved)
+
+
 class Staging:
     """一次 RAW 写入的暂存目录（stage_version 给的）。往 `path` 里写全部文件，最后 `publish()` 一次改名成 vNNNN。"""
 
@@ -193,6 +383,10 @@ class Staging:
             raise RuntimeError(f"这份暂存已经发布成 {version_name(self.version)}")
         if not self.path.is_dir():
             raise FileNotFoundError(f"暂存目录不在了：{self.path}")
+        try:
+            dedupe_staged_assets(self.source, self.source_id, self.path)
+        except OSError:
+            pass
         for attempt in range(max(1, retries) + 20):
             version = next_version(self.source, self.source_id)
             manifest = finalize(version) if finalize is not None else None

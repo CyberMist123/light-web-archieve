@@ -91,6 +91,8 @@ def harden_command(cmd, web=None):
             cmd += ['--allowedTools', ','.join(WEB_TOOL_NAMES)]   # -p 不交互：要显式放行，否则问权限就当拒
         if not any(t.strip('"\'') == '--strict-mcp-config' for t in cmd):
             cmd.append('--strict-mcp-config')
+        if not any(t.strip('"\'') == '--no-session-persistence' for t in cmd):
+            cmd.append('--no-session-persistence')
     elif prog == 'codex':
         at = next((i + 1 for i, t in enumerate(cmd) if t.strip('"\'') == 'exec'), 1)
         cmd = _set_flag(cmd, ('-s', '--sandbox'), 'read-only', at)
