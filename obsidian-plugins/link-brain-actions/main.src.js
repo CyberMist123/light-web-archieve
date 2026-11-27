@@ -895,11 +895,10 @@ class LinkBrainActions extends Plugin {
     this.taskStatusEl = this.addStatusBarItem();
     this.taskStatusEl.addClass?.('lb-task-status');   // 1031：类名带 lb，no-tooltip.js 认得它
     this.taskStatusEl.hidden = true;
-    // 1102：LWA 的页面（目录 / 问收藏 / Wiki / 回收站 / B 站挑选 / 批注块）是 ```lb-page 代码块，由插件自己执行（page-host.js），不再要 Dataview。
-    // 放在 onload 最前面：Obsidian 启动时已经打开的目录页一注册就能画，不等后面的 await
+    // 1127：先创建 pageHost，等 settings / locateCollection 就绪再与 noteTools 同帧一次性 attach，
+    // 避免启动期先用空 settings 触发一次 post-processor-change、15ms 后再触发第二次重绘撞上启动遮罩把页面清空。
     try {
       this.pageHost = pageHostFactory()(obsidian, this);
-      this.pageHost.attach();
     } catch (e) { console.error('[lb] page-host.js 没加载上（目录页等显示不了）', e); }
     this.taskStatusEl.onclick = () => this.openSyncLog();
     const refreshTask = async () => {
@@ -911,20 +910,25 @@ class LinkBrainActions extends Plugin {
     if (this.app.vault.on) for (const event of ['modify', 'create']) this.registerEvent(this.app.vault.on(event, file => {
       if (['_archive/sync-status.json', '_archive/problems-summary.json', '_archive/comments-fill-status.json'].some(name => file?.path === this.lbPath(name))) refreshTask().catch(console.error);
     }));
-    { const raw = await this.loadData(); this.snapDisk(raw); this.settings = mergeSettings(raw); this.watchSettingsFile(); }
-    // 1008 Owner：「开始」页选了轻量版 = 不跑 AI 概要 / 识图、也不报它们的失败（后端 providers 按 setup.selected 门禁）。
-    // 老用户以前 selected 可能停在轻量版、却早已配好 key 在用——第一次升级时把已配好的 AI 组件勾回去，之后以「开始」页的选择为准。
-    try { if (await this.syncSetupSelectionWithAI()) await this.saveSettings(); } catch (e) { console.error('[lb] 功能选择没对齐', e); }
-    try { if (this.declarePageFormats()) await this.saveSettings(); } catch (e) { console.error('[lb] 页面块写法没告诉后端', e); }
-    // 收藏库位置 + 后端（第 5 批 B2）：收藏库可能被 junction 挂进别的库的子目录——先找库里哪层带 _archive（或首次引导选的子文件夹），
-    // 再解 junction 拿真路径；它的上一级是 LWA 仓库就照旧 python -m link_brain（作者本机），否则用设置里的后端命令。
-    await this.locateCollection();
+    this._readyPromise = (async () => {
+      { const raw = await this.loadData(); this.snapDisk(raw); this.settings = mergeSettings(raw); this.watchSettingsFile(); }
+      // 1008 Owner：「开始」页选了轻量版 = 不跑 AI 概要 / 识图、也不报它们的失败（后端 providers 按 setup.selected 门禁）。
+      // 老用户以前 selected 可能停在轻量版、却早已配好 key 在用——第一次升级时把已配好的 AI 组件勾回去，之后以「开始」页的选择为准。
+      try { if (await this.syncSetupSelectionWithAI()) await this.saveSettings(); } catch (e) { console.error('[lb] 功能选择没对齐', e); }
+      try { if (this.declarePageFormats()) await this.saveSettings(); } catch (e) { console.error('[lb] 页面块写法没告诉后端', e); }
+      // 收藏库位置 + 后端（第 5 批 B2）：收藏库可能被 junction 挂进别的库的子目录——先找库里哪层带 _archive（或首次引导选的子文件夹），
+      // 再解 junction 拿真路径；它的上一级是 LWA 仓库就照旧 python -m link_brain（作者本机），否则用设置里的后端命令。
+      await this.locateCollection();
+    })();
+    await this._readyPromise;
     refreshTask().catch(console.error);
     try { this.remoteUI = LB_MODULES.remoteUI()(obsidian, this); await this.remoteUI.attach(); } catch (e) { console.error('[lb] 远程阅读设置没加载上', e); }   // 第 6 批：远程阅读（MCP）
     // 第 5 批 B2：原「Link Brain Native Media Nav」插件并进来（图片 ←/→、滚轮翻页、点图放大、钉住媒体、视频倍速）
     try { this.mediaNav = LB_MODULES.mediaNav()(obsidian, this); this.mediaNav.attach(); } catch (e) { console.error('[lb] 图片导航没加载上', e); }
     // 1031 作者：LWA 自己的界面悬停不出提示气泡（title 白框 / Obsidian 黑气泡都不要），见 no-tooltip.js
     try { this.noTooltip = LB_MODULES.noTooltip()(obsidian, this); this.noTooltip.attach(); } catch (e) { console.error('[lb] 去提示气泡没加载上', e); }
+    // 与下面 noteTools 同同步帧挂载，只引发一轮 post-processor 重绘，且此时 this.settings / this.lbRoot 已齐
+    try { this.pageHost?.attach?.(); } catch (e) { console.error('[lb] page-host.js 没挂上', e); }
     // 批次 D 地基：笔记页动作 / 笔记工具 / 图片动作 / 连播 各一个文件，挂到 this.noteActions / noteTools / imageActions / playerUI。
     // 各线只改自己那个文件（工厂 (obsidian, plugin) => ({attach(){}, detach?(){}})），onload 这里不再动；卸载清理各自用 plugin.register / registerEvent，
     // 或给实例一个 detach()（onunload 会调）。1102 起这些文件都打进 main.js，重载插件就会重新执行 main.js，不再需要删 require 缓存。
@@ -942,9 +946,18 @@ class LinkBrainActions extends Plugin {
     this.settingTab = new LinkBrainSettingTab(this.app, this);
     this.addSettingTab(this.settingTab);
     if (this.app.workspace?.onLayoutReady) this.app.workspace.onLayoutReady(() => {
+      this.ensureOpenPagesRendered().catch(() => {});
+      this.layoutRecheckTimers = [250, 900, 2200].map(ms => {
+        const t = setTimeout(() => { if (!this.unloading) this.ensureOpenPagesRendered().catch(() => {}); }, ms);
+        t?.unref?.();
+        return t;
+      });
       const inSettings = !!(this.app.setting && this.app.setting.activeTab);
       this.onboardTimer = setTimeout(() => this.startupChecks().catch(e => console.error('[lb] 启动检查没做完', e)), inSettings ? 80 : 1500);
     });
+    if (this.app.workspace?.on) this.registerEvent(this.app.workspace.on('active-leaf-change', () => {
+      if (!this.unloading) this.ensureOpenPagesRendered().catch(() => {});
+    }));
     // 1009：打开 Obsidian 一分半后看一眼评论有没有没补齐的，有就后台接着补（单实例；号要人处理时它自己停下等）
     // 1104（审查 2）：首轮装后端 / 一键装好在跑时不另起——那一轮最后自己会安排补评论、整理目录，别和它抢 CPU、重复安排
     const firstRunBusy = () => this.firstRunBusy();
@@ -1026,6 +1039,43 @@ class LinkBrainActions extends Plugin {
     // 体验预算「插件对 Obsidian 启动的拖慢 ≤ 0.5 秒」的量法（CONVENTIONS §5.8）
     this.onloadMs = Date.now() - started;
     try { console.debug(`[lb] plugin onload ${this.onloadMs}ms`); } catch {}
+  }
+
+  // 1127：启动期如果 Obsidian 遮罩导致预览视图在 r.el.empty() 后提前退出渲染，这里在布局就绪与切换标签页时巡检补画。
+  async ensureOpenPagesRendered() {
+    if (this.unloading || !this.pageHost) return 0;
+    const ws = this.app?.workspace;
+    if (typeof ws?.getLeavesOfType !== 'function') return 0;
+    let healed = 0;
+    let leaves = [];
+    try { leaves = ws.getLeavesOfType('markdown') || []; } catch { return 0; }
+    for (const leaf of leaves) {
+      try {
+        const view = leaf?.view, file = view?.file;
+        if (!file || (file.extension && file.extension !== 'md')) continue;
+        const mode = typeof view.getMode === 'function' ? view.getMode() : leaf.getViewState?.()?.state?.mode;
+        if (mode === 'source') continue;
+        const fm = this.app.metadataCache?.getFileCache?.(file)?.frontmatter;
+        let isLbPage = !!(fm && fm['lb-page']);
+        if (!fm && typeof this.app.vault?.cachedRead === 'function') {
+          const head = String((await this.app.vault.cachedRead(file)) || '').slice(0, 400);
+          isLbPage = /^lb-page:\s*\S+/m.test(head);
+        }
+        if (!isLbPage) continue;
+        const container = view.containerEl;
+        const live = this.pageHost.live ? [...this.pageHost.live] : [];
+        if (live.some(e => e.alive !== false && e.el?.isConnected && container?.contains?.(e.el))) continue;
+        const scope = container?.querySelector?.('.markdown-reading-view') || container;
+        if (scope?.querySelector?.('.lb-page-host, .lb-page-fail')) continue;
+        const previewEl = view.previewMode?.containerEl || scope;
+        if (previewEl && 'offsetParent' in previewEl && previewEl.offsetParent === null && !(previewEl.offsetWidth > 0)) continue;
+        if (typeof view.previewMode?.rerender === 'function') {
+          view.previewMode.rerender(true);
+          healed++;
+        }
+      } catch {}
+    }
+    return healed;
   }
 
   // 批次 D：每次保存后广播 link-brain:settings（页面用 dv.component.registerEvent 订阅、自己 rAF 合并；模型增删改名也走它）
@@ -1523,6 +1573,11 @@ class LinkBrainActions extends Plugin {
         this._syncLogTail = { file, key, last };
       }
       if (!last || last.finished_at) return null;
+      if (last.trigger === 'manual') {
+        if (last.fetch_done) return null;
+        const pid = last.fetch_pid || last.pid;
+        if (pid && !this.pidAlive(pid)) return null;
+      }
       const at = Date.parse(last.updated_at || last.started_at || '');
       return Number.isFinite(at) && now - at < 60 * 60000 ? last : null;
     } catch { return null; }
@@ -2387,9 +2442,20 @@ class LinkBrainActions extends Plugin {
         this.mobileStyleEl = el;
       }
     } catch (e) { console.error('[lb] 手机上笔记样式没注入上', e); }
+    if (this.app.workspace?.onLayoutReady) this.app.workspace.onLayoutReady(() => {
+      this.ensureOpenPagesRendered().catch(() => {});
+      this.layoutRecheckTimers = [250, 900, 2200].map(ms => {
+        const t = setTimeout(() => { if (!this.unloading) this.ensureOpenPagesRendered().catch(() => {}); }, ms);
+        t?.unref?.();
+        return t;
+      });
+    });
+    if (this.app.workspace?.on) this.registerEvent(this.app.workspace.on('active-leaf-change', () => {
+      if (!this.unloading) this.ensureOpenPagesRendered().catch(() => {});
+    }));
     this.onloadMs = Date.now() - started;
   }
-  onunload(){if(this.mobileMode){this.unloading=true;try{this.pageHost?.detach?.();}catch{}try{this.mobileStyleEl?.remove();}catch{}return;}this.unloading=true;if(this.syncTick)clearInterval(this.syncTick);clearTimeout(this.capsTimer);clearTimeout(this.onboardTimer);clearTimeout(this.fillTimer);clearTimeout(this.freshTimer);this.catalogCache=null;
+  onunload(){for(const t of this.layoutRecheckTimers||[])clearTimeout(t);this.layoutRecheckTimers=null;if(this.mobileMode){this.unloading=true;try{this.pageHost?.detach?.();}catch{}try{this.mobileStyleEl?.remove();}catch{}return;}this.unloading=true;if(this.syncTick)clearInterval(this.syncTick);clearTimeout(this.capsTimer);clearTimeout(this.onboardTimer);clearTimeout(this.fillTimer);clearTimeout(this.freshTimer);this.catalogCache=null;
     for(const k of ['noteActions','noteTools','imageActions','playerUI','indexUI','pageHost']){try{this[k]?.detach?.();}catch(e){console.error('[lb] '+k+' 卸载出错',e);}}   // 批次 D 地基：四个挂载点 + 10-10 索引树
     // 1102：互斥长任务（一键装好 / 同步）的子进程**不杀**——它自己把进度落盘（_archive/setup-run.json、同步记录），
     // stdout 断了会切到 ~/.link-brain/logs 接着写；重开 Obsidian 时设置页按 setup-run.json 续画。只说一句。

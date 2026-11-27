@@ -1268,7 +1268,11 @@ async function refreshProblems() {
   const [raw, sum] = await Promise.all([readArchiveJson('_archive/sync-status.json'), readArchiveJson('_archive/problems-summary.json')]);
   probSummary = sum; syncState = mergeSync(raw, sum);
   // 1031 作者「如果是正在同步，不能说状态失败」：收藏那段先写了「部分没成功」、这一轮（补评论 / 附件）还在跑 → 按同步中显示
-  if (syncState && syncState.state === 'failed' && provider()?.syncRunOpen?.()) syncState = { ...syncState, state: 'running', partialFail: true };
+  // 1127：manual 同步只有 sync-favorites 自己，不再把已结束/失败的 manual 误盖成「同步中」；多步夜跑收尾时也清掉旧失败文案
+  const openRun = provider()?.syncRunOpen?.();
+  if (syncState && syncState.state === 'failed' && openRun && openRun.trigger !== 'manual') {
+    syncState = { ...syncState, state: 'running', partialFail: true, progress: '', message: '' };
+  }
   // 1023：内容没变的重建不改 catalog-data（不刷屏），「核对过」的时间在 catalog-state.checked_at——判「数据较旧」时一起算
   try { catalogCheckedAt = (await readArchiveJson('_archive/catalog-state.json'))?.checked_at || null; } catch {}
   paintProblems();
@@ -1279,12 +1283,13 @@ async function refreshProblems() {
   }
   checkFresh();
 }
-// C14：同步阶段——「3/40」这种进度就显示它，没有就取前 10 个字
+// C14：同步阶段——「3/40」这种进度就显示它，没有就取前 10 个字（收尾或失败文案不拼成「同步中 · 同步未完成…」）
 function syncPhase(st) {
-  const p = String(st.progress || st.message || '').trim();
+  const p = String(st.progress || (!st.partialFail ? st.message : '') || '').trim();
   const m = p.match(/(\d+)\s*\/\s*(\d+)/);
   if (m) return { text: `· 同步中 ${m[1]}/${m[2]}`, full: p };
-  if (p) return { text: '· 同步中 · ' + (p.length > 10 ? p.slice(0, 10) + '…' : p), full: p };
+  if (st.partialFail) return { text: '· 同步中（后台收尾）', full: '收藏抓取已结束，后台正在补齐后续步骤' };
+  if (p && !/未完成|失败|暂停|被打断|重试/.test(p)) return { text: '· 同步中 · ' + (p.length > 10 ? p.slice(0, 10) + '…' : p), full: p };
   return { text: '· 同步中…', full: '' };
 }
 function paintProblems() {

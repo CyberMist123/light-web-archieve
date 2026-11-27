@@ -12,9 +12,11 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import json
 import os
 import sys
+from typing import Any
 
 PROG = "python -m link_brain"
 
@@ -489,6 +491,146 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _is_broken_pipe(exc: BaseException) -> bool:
+    """Windows 上父进程（Obsidian）关闭导致管道断开时会抛 BrokenPipeError / EPIPE / EINVAL。"""
+    return isinstance(exc, BrokenPipeError) or (
+        isinstance(exc, OSError) and exc.errno in (errno.EPIPE, errno.EINVAL)
+    )
+
+
+def _redirect_fd_to_devnull(stream: Any) -> None:
+    """管道断掉后把底层 fd 指到 devnull，避免后续写入与解释器退出 flush 再次撞错。"""
+    try:
+        fd = stream.fileno()
+        if not isinstance(fd, int) or isinstance(fd, bool) or fd < 0:
+            return
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        try:
+            os.dup2(devnull, fd)
+        finally:
+            os.close(devnull)
+    except (OSError, ValueError, AttributeError):
+        pass
+
+
+class _SafeBinStream:
+    """包裹带 fileno 的二进制缓冲流：管道断开时切换 devnull 并静默后续写入。"""
+
+    def __init__(self, raw: Any, owner: "_SafeStdStream"):
+        self._raw = raw
+        self._owner = owner
+
+    def _on_pipe_break(self) -> None:
+        self._owner._broken = True
+        _redirect_fd_to_devnull(self._owner._stream)
+
+    def write(self, data: Any) -> int:
+        if self._owner._broken:
+            return len(data)
+        try:
+            return self._raw.write(data)
+        except OSError as exc:
+            if not _is_broken_pipe(exc):
+                raise
+            self._on_pipe_break()
+            return len(data)
+
+    def writelines(self, lines: Any) -> None:
+        if self._owner._broken:
+            return None
+        try:
+            return self._raw.writelines(lines)
+        except OSError as exc:
+            if not _is_broken_pipe(exc):
+                raise
+            self._on_pipe_break()
+            return None
+
+    def flush(self) -> None:
+        if self._owner._broken:
+            return None
+        try:
+            return self._raw.flush()
+        except OSError as exc:
+            if not _is_broken_pipe(exc):
+                raise
+            self._on_pipe_break()
+            return None
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._raw, name)
+
+
+class _SafeStdStream:
+    """包裹真实 stdout/stderr：Obsidian 关闭导致管道断开时后台任务继续运行，不因日志写失败崩溃。"""
+
+    _lb_safe_pipe = True
+
+    def __init__(self, stream: Any):
+        self._stream = stream
+        self._broken = False
+        raw_buf = getattr(stream, "buffer", None)
+        self._safe_buffer = _SafeBinStream(raw_buf, self) if raw_buf is not None else None
+
+    @property
+    def buffer(self) -> Any:
+        return self._safe_buffer
+
+    def _on_pipe_break(self) -> None:
+        self._broken = True
+        _redirect_fd_to_devnull(self._stream)
+
+    def write(self, s: Any) -> int:
+        if self._broken:
+            return len(s)
+        try:
+            return self._stream.write(s)
+        except OSError as exc:
+            if not _is_broken_pipe(exc):
+                raise
+            self._on_pipe_break()
+            return len(s)
+
+    def writelines(self, lines: Any) -> None:
+        if self._broken:
+            return None
+        try:
+            return self._stream.writelines(lines)
+        except OSError as exc:
+            if not _is_broken_pipe(exc):
+                raise
+            self._on_pipe_break()
+            return None
+
+    def flush(self) -> None:
+        if self._broken:
+            return None
+        try:
+            return self._stream.flush()
+        except OSError as exc:
+            if not _is_broken_pipe(exc):
+                raise
+            self._on_pipe_break()
+            return None
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._stream, name)
+
+
+def _guard_std_pipes() -> None:
+    """仅为带真实系统 fd 的 stdout/stderr 装断管保护；不影响 pytest capsys/StringIO 等纯内存流。"""
+    for name in ("stdout", "stderr"):
+        stream = getattr(sys, name, None)
+        if stream is None or getattr(stream, "_lb_safe_pipe", False):
+            continue
+        try:
+            fd = stream.fileno()
+        except (AttributeError, OSError, ValueError):
+            continue
+        if isinstance(fd, int) and not isinstance(fd, bool) and fd >= 0:
+            setattr(sys, name, _SafeStdStream(stream))
+
+
 def main(argv: list[str] | None = None) -> int:
     # Windows 控制台默认 GBK：给人看的 print 一碰到 emoji（小红书标题里到处是）就
     # UnicodeEncodeError 整条命令崩。只把错误策略降成 replace，不改编码——Owner 的中文照常显示。
@@ -498,6 +640,7 @@ def main(argv: list[str] | None = None) -> int:
             stream.reconfigure(errors="replace")
         except (AttributeError, ValueError):  # pytest 的捕获流没有 reconfigure
             pass
+    _guard_std_pipes()
 
     if (sys.argv[1:] if argv is None else list(argv)) == ["version"]:
         # 不建 parser、不进 _dispatch：build_parser 会 import 一圈子模块（httpx / mcp …），依赖装坏了它就炸；

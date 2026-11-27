@@ -11,7 +11,9 @@
 
 from __future__ import annotations
 
+import errno
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -28,15 +30,31 @@ def dump_json(payload: Any) -> None:
 
     Windows 控制台默认 GBK：`print()` 一碰到 emoji / ‼ 这种字（小红书标题里到处是）
     就 UnicodeEncodeError，调用方拿到的是崩溃而不是 JSON。写 buffer 绕开 locale。
+    Obsidian 关掉后 stdout 管道可能已断开（BrokenPipeError / EPIPE / EINVAL）：静默收尾，不让退出崩溃。
     """
     line = json.dumps(payload, ensure_ascii=False) + "\n"
-    buffer = getattr(sys.stdout, "buffer", None)
-    if buffer is None:  # pytest 的 capsys 之类没有 buffer
-        sys.stdout.write(line)
-        return
-    sys.stdout.flush()
-    buffer.write(line.encode("utf-8"))
-    buffer.flush()
+    try:
+        buffer = getattr(sys.stdout, "buffer", None)
+        if buffer is None:  # pytest 的 capsys 之类没有 buffer
+            sys.stdout.write(line)
+            return
+        sys.stdout.flush()
+        buffer.write(line.encode("utf-8"))
+        buffer.flush()
+    except OSError as exc:
+        if isinstance(exc, BrokenPipeError) or exc.errno in (errno.EPIPE, errno.EINVAL):
+            try:
+                fd = sys.stdout.fileno()
+                if isinstance(fd, int) and not isinstance(fd, bool) and fd >= 0:
+                    devnull = os.open(os.devnull, os.O_WRONLY)
+                    try:
+                        os.dup2(devnull, fd)
+                    finally:
+                        os.close(devnull)
+            except (OSError, ValueError, AttributeError):
+                pass
+            return
+        raise
 
 
 def outcome(payload: dict[str, Any] | None, *, ok: bool, message: str, code: str | None = None) -> dict[str, Any]:

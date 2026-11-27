@@ -136,6 +136,13 @@ var require_page_host = __commonJS({
       }
       async function runOnce(entry, block, el, child, sourcePath, env) {
         entry.lastError = null;
+        if (plugin && plugin._readyPromise) {
+          try {
+            await plugin._readyPromise;
+          } catch {
+          }
+        }
+        if (entry.alive === false) return false;
         const names = Object.keys(block.params);
         const envNames = Object.keys(env || {}).filter((k) => !RESERVED.has(k) && !(k in block.params));
         const page = await lbLoadPage(app, folderOf(sourcePath), block.script, names.concat(envNames));
@@ -173,7 +180,7 @@ var require_page_host = __commonJS({
           return null;
         }
         let alive = true, running = null, again = false, timer = null;
-        const entry = { child, el, script: block.script, sourcePath, lastError: null };
+        const entry = { child, el, script: block.script, sourcePath, lastError: null, alive: true };
         const rerun = async () => {
           if (!alive) return;
           if (running) {
@@ -195,6 +202,7 @@ var require_page_host = __commonJS({
         child.render = rerun;
         child.register(() => {
           alive = false;
+          entry.alive = false;
           if (timer) clearTimeout(timer);
           timer = null;
           live.delete(entry);
@@ -13798,7 +13806,6 @@ var LinkBrainActions = class extends Plugin {
     this.taskStatusEl.hidden = true;
     try {
       this.pageHost = pageHostFactory()(obsidian, this);
-      this.pageHost.attach();
     } catch (e) {
       console.error("[lb] page-host.js 没加载上（目录页等显示不了）", e);
     }
@@ -13812,23 +13819,26 @@ var LinkBrainActions = class extends Plugin {
     if (this.app.vault.on) for (const event of ["modify", "create"]) this.registerEvent(this.app.vault.on(event, (file) => {
       if (["_archive/sync-status.json", "_archive/problems-summary.json", "_archive/comments-fill-status.json"].some((name) => file?.path === this.lbPath(name))) refreshTask().catch(console.error);
     }));
-    {
-      const raw = await this.loadData();
-      this.snapDisk(raw);
-      this.settings = mergeSettings(raw);
-      this.watchSettingsFile();
-    }
-    try {
-      if (await this.syncSetupSelectionWithAI()) await this.saveSettings();
-    } catch (e) {
-      console.error("[lb] 功能选择没对齐", e);
-    }
-    try {
-      if (this.declarePageFormats()) await this.saveSettings();
-    } catch (e) {
-      console.error("[lb] 页面块写法没告诉后端", e);
-    }
-    await this.locateCollection();
+    this._readyPromise = (async () => {
+      {
+        const raw = await this.loadData();
+        this.snapDisk(raw);
+        this.settings = mergeSettings(raw);
+        this.watchSettingsFile();
+      }
+      try {
+        if (await this.syncSetupSelectionWithAI()) await this.saveSettings();
+      } catch (e) {
+        console.error("[lb] 功能选择没对齐", e);
+      }
+      try {
+        if (this.declarePageFormats()) await this.saveSettings();
+      } catch (e) {
+        console.error("[lb] 页面块写法没告诉后端", e);
+      }
+      await this.locateCollection();
+    })();
+    await this._readyPromise;
     refreshTask().catch(console.error);
     try {
       this.remoteUI = LB_MODULES.remoteUI()(obsidian, this);
@@ -13848,6 +13858,11 @@ var LinkBrainActions = class extends Plugin {
     } catch (e) {
       console.error("[lb] 去提示气泡没加载上", e);
     }
+    try {
+      this.pageHost?.attach?.();
+    } catch (e) {
+      console.error("[lb] page-host.js 没挂上", e);
+    }
     for (const [file, key] of [["note-actions.js", "noteActions"], ["note-tools.js", "noteTools"], ["image-actions.js", "imageActions"], ["player-ui.js", "playerUI"], ["index-ui.js", "indexUI"]]) {
       try {
         this[key] = LB_MODULES[key]()(obsidian, this);
@@ -13861,9 +13876,23 @@ var LinkBrainActions = class extends Plugin {
     this.settingTab = new LinkBrainSettingTab(this.app, this);
     this.addSettingTab(this.settingTab);
     if (this.app.workspace?.onLayoutReady) this.app.workspace.onLayoutReady(() => {
+      this.ensureOpenPagesRendered().catch(() => {
+      });
+      this.layoutRecheckTimers = [250, 900, 2200].map((ms) => {
+        const t = setTimeout(() => {
+          if (!this.unloading) this.ensureOpenPagesRendered().catch(() => {
+          });
+        }, ms);
+        t?.unref?.();
+        return t;
+      });
       const inSettings = !!(this.app.setting && this.app.setting.activeTab);
       this.onboardTimer = setTimeout(() => this.startupChecks().catch((e) => console.error("[lb] 启动检查没做完", e)), inSettings ? 80 : 1500);
     });
+    if (this.app.workspace?.on) this.registerEvent(this.app.workspace.on("active-leaf-change", () => {
+      if (!this.unloading) this.ensureOpenPagesRendered().catch(() => {
+      });
+    }));
     const firstRunBusy = () => this.firstRunBusy();
     if (this.app.workspace?.onLayoutReady) this.app.workspace.onLayoutReady(() => {
       this.fillTimer = setTimeout(() => {
@@ -13939,6 +13968,47 @@ var LinkBrainActions = class extends Plugin {
       console.debug(`[lb] plugin onload ${this.onloadMs}ms`);
     } catch {
     }
+  }
+  // 1127：启动期如果 Obsidian 遮罩导致预览视图在 r.el.empty() 后提前退出渲染，这里在布局就绪与切换标签页时巡检补画。
+  async ensureOpenPagesRendered() {
+    if (this.unloading || !this.pageHost) return 0;
+    const ws = this.app?.workspace;
+    if (typeof ws?.getLeavesOfType !== "function") return 0;
+    let healed = 0;
+    let leaves = [];
+    try {
+      leaves = ws.getLeavesOfType("markdown") || [];
+    } catch {
+      return 0;
+    }
+    for (const leaf of leaves) {
+      try {
+        const view = leaf?.view, file = view?.file;
+        if (!file || file.extension && file.extension !== "md") continue;
+        const mode = typeof view.getMode === "function" ? view.getMode() : leaf.getViewState?.()?.state?.mode;
+        if (mode === "source") continue;
+        const fm = this.app.metadataCache?.getFileCache?.(file)?.frontmatter;
+        let isLbPage = !!(fm && fm["lb-page"]);
+        if (!fm && typeof this.app.vault?.cachedRead === "function") {
+          const head = String(await this.app.vault.cachedRead(file) || "").slice(0, 400);
+          isLbPage = /^lb-page:\s*\S+/m.test(head);
+        }
+        if (!isLbPage) continue;
+        const container = view.containerEl;
+        const live = this.pageHost.live ? [...this.pageHost.live] : [];
+        if (live.some((e) => e.alive !== false && e.el?.isConnected && container?.contains?.(e.el))) continue;
+        const scope = container?.querySelector?.(".markdown-reading-view") || container;
+        if (scope?.querySelector?.(".lb-page-host, .lb-page-fail")) continue;
+        const previewEl = view.previewMode?.containerEl || scope;
+        if (previewEl && "offsetParent" in previewEl && previewEl.offsetParent === null && !(previewEl.offsetWidth > 0)) continue;
+        if (typeof view.previewMode?.rerender === "function") {
+          view.previewMode.rerender(true);
+          healed++;
+        }
+      } catch {
+      }
+    }
+    return healed;
   }
   // 批次 D：每次保存后广播 link-brain:settings（页面用 dv.component.registerEvent 订阅、自己 rAF 合并；模型增删改名也走它）
   // 10-09：remote 段以磁盘为准——保存前让 remote-ui 先从 data.json 重读它（防内存旧值盖掉在别处改好的域名 / 文件夹）
@@ -14656,6 +14726,11 @@ var LinkBrainActions = class extends Plugin {
         this._syncLogTail = { file, key, last };
       }
       if (!last || last.finished_at) return null;
+      if (last.trigger === "manual") {
+        if (last.fetch_done) return null;
+        const pid = last.fetch_pid || last.pid;
+        if (pid && !this.pidAlive(pid)) return null;
+      }
       const at = Date.parse(last.updated_at || last.started_at || "");
       return Number.isFinite(at) && now - at < 60 * 6e4 ? last : null;
     } catch {
@@ -15950,9 +16025,27 @@ var LinkBrainActions = class extends Plugin {
     } catch (e) {
       console.error("[lb] 手机上笔记样式没注入上", e);
     }
+    if (this.app.workspace?.onLayoutReady) this.app.workspace.onLayoutReady(() => {
+      this.ensureOpenPagesRendered().catch(() => {
+      });
+      this.layoutRecheckTimers = [250, 900, 2200].map((ms) => {
+        const t = setTimeout(() => {
+          if (!this.unloading) this.ensureOpenPagesRendered().catch(() => {
+          });
+        }, ms);
+        t?.unref?.();
+        return t;
+      });
+    });
+    if (this.app.workspace?.on) this.registerEvent(this.app.workspace.on("active-leaf-change", () => {
+      if (!this.unloading) this.ensureOpenPagesRendered().catch(() => {
+      });
+    }));
     this.onloadMs = Date.now() - started;
   }
   onunload() {
+    for (const t of this.layoutRecheckTimers || []) clearTimeout(t);
+    this.layoutRecheckTimers = null;
     if (this.mobileMode) {
       this.unloading = true;
       try {

@@ -129,6 +129,10 @@ module.exports = function pageHost(obsidian, plugin) {
   // env：额外传给脚本的名字（只给测试外壳注入假时钟等，块里写的参数都是 JSON）
   async function runOnce(entry, block, el, child, sourcePath, env) {
     entry.lastError = null;
+    if (plugin && plugin._readyPromise) {
+      try { await plugin._readyPromise; } catch {}
+    }
+    if (entry.alive === false) return false;
     const names = Object.keys(block.params);
     const envNames = Object.keys(env || {}).filter(k => !RESERVED.has(k) && !(k in block.params));
     const page = await lbLoadPage(app, folderOf(sourcePath), block.script, names.concat(envNames));
@@ -163,7 +167,7 @@ module.exports = function pageHost(obsidian, plugin) {
     const child = Child ? new Child(el) : null;
     if (!child) { failBox(el, '这个 Obsidian 版本没有 MarkdownRenderChild，页面显示不了'); return null; }
     let alive = true, running = null, again = false, timer = null;
-    const entry = { child, el, script: block.script, sourcePath, lastError: null };
+    const entry = { child, el, script: block.script, sourcePath, lastError: null, alive: true };
     // 重跑：和 Dataview 一样先清空容器再跑；跑着的时候又要重跑 → 跑完再来一次（不叠两份）
     const rerun = async () => {
       if (!alive) return;
@@ -175,7 +179,7 @@ module.exports = function pageHost(obsidian, plugin) {
     };
     entry.rerun = rerun;
     child.render = rerun;
-    child.register(() => { alive = false; if (timer) clearTimeout(timer); timer = null; live.delete(entry); });
+    child.register(() => { alive = false; entry.alive = false; if (timer) clearTimeout(timer); timer = null; live.delete(entry); });
     // 库里的 .md 变了（同步写笔记、批注落盘、目录重建）→ 2.5 秒后重跑看得见的这一块（Dataview 也是这样）
     const schedule = file => {
       const fp = String(file && file.path || '');
