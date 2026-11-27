@@ -461,7 +461,16 @@ module.exports = (obsidian, plugin, deps = {}) => {
         a.textContent = 'P' + pt.page;
         a.setAttribute('role', 'link'); a.setAttribute('tabindex', '0');
         if (pt.id !== itemId) {
-          const go = e => { try { e.preventDefault(); e.stopPropagation(); } catch {} try { app().workspace.openLinkText(plugin.lbPath ? plugin.lbPath(pt.note) : pt.note, (ctx && ctx.sourcePath) || '', false); } catch {} };
+          const go = e => {
+            try { e.preventDefault(); e.stopPropagation(); } catch {}
+            try {
+              if (typeof plugin.openVaultNote === 'function') {
+                plugin.openVaultNote(pt.note, false).catch(err => plugin.notify?.('没打开：' + (err?.message || err), { kind: 'error' }));
+              } else {
+                app().workspace.openLinkText(plugin.lbPath ? plugin.lbPath(pt.note) : pt.note, (ctx && ctx.sourcePath) || '', false);
+              }
+            } catch {}
+          };
           a.addEventListener('click', go);
           a.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') go(e); });
         }

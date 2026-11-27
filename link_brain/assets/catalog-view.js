@@ -1145,13 +1145,14 @@ function editCategories(sel = '') {
 }
 // 打开库里一个文件（索引.md / 草稿 / wiki）：同一窗格（§5.4）；给了行号就滚到那一行。不要插件，手机上也能用
 async function openVaultFile(rel, line = null) {
-  const f = app.vault.getAbstractFileByPath(lbPath(rel));
+  const f = (LB.resolveFile ? await LB.resolveFile(rel) : null) || app.vault.getAbstractFileByPath(lbPath(rel));
   if (!f) { LB.say(`找不到 ${rel}：先刷新一次目录`, { kind: 'error' }); return; }
-  if (openInOtherPane(rel, Number(line) > 0 ? { eState: { line: Number(line) - 1 } } : undefined)) return;   // 1104：开着两栏 → 另一栏
+  const openState = Number(line) > 0 ? { eState: { line: Number(line) - 1 } } : undefined;
+  if (openInOtherPane(rel, openState, f)) return;   // 1104：开着两栏 → 另一栏
   leaving = true;
   try {
     const leaf = app.workspace.getLeaf ? app.workspace.getLeaf(false) : null;
-    if (leaf?.openFile) await leaf.openFile(f, Number(line) > 0 ? { eState: { line: Number(line) - 1 } } : undefined);
+    if (leaf?.openFile) await leaf.openFile(f, openState);
     else await app.workspace.openLinkText(lbPath(rel), '', false);
   } catch (e) { leaving = false; LB.say('没打开：' + (e?.message || e), { kind: 'error' }); }
 }
@@ -3641,14 +3642,18 @@ function openItem(x, e, forceNew = false) {
   if (!x.note) return;
   const newTab = forceNew || !!(e && (e.ctrlKey || e.metaKey));
   saveState();
+  if (LB.openNote) {
+    LB.openNote(x.note, { newTab, useOtherPane: true, onLeave: !newTab ? () => { leaving = true; } : null });
+    return;
+  }
   if (!newTab && openInOtherPane(x.note)) return;   // 1104：开着两栏 → 另一栏打开，目录不跳走
   if (!newTab) leaving = true;
   app.workspace.openLinkText(lbPath(x.note), '', newTab);
 }
 // 1104 作者：开着两栏时从目录点开的笔记放到另一栏（目录留在原地，左右不固定）；只有目录这一栏 → 返回 false，照旧本栏打开
-function openInOtherPane(rel, openState) {
+function openInOtherPane(rel, openState, resolvedFile = null) {
   const leaf = LB.otherPane ? LB.otherPane() : null;
-  const f = leaf && app.vault.getAbstractFileByPath(lbPath(rel));
+  const f = leaf && (resolvedFile || app.vault.getAbstractFileByPath(lbPath(rel)));
   if (!leaf || !f || typeof leaf.openFile !== 'function') return false;
   Promise.resolve(leaf.openFile(f, { ...(openState || {}), active: false })).catch(err => LB.say('没打开：' + (err?.message || err), { kind: 'error' }));
   return true;
@@ -4133,6 +4138,10 @@ function openFromSide(it, e, forceNew = false) {
   if (!it?.note) return;
   const newTab = forceNew || !!(e && (e.ctrlKey || e.metaKey));
   saveState();
+  if (LB.openNote) {
+    LB.openNote(it.note, { newTab, useOtherPane: true, onLeave: !newTab ? () => { leaving = true; } : null });
+    return;
+  }
   if (!newTab && openInOtherPane(it.note)) return;   // 1104：开着两栏 → 另一栏打开
   if (!newTab) leaving = true;
   app.workspace.openLinkText(lbPath(it.note), '', newTab);

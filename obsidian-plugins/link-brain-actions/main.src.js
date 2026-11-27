@@ -1294,6 +1294,41 @@ class LinkBrainActions extends Plugin {
     return '';
   }
   lbPath(p) { return this.lbRoot ? `${this.lbRoot}/${p}` : p; }
+  async resolveVaultFile(rel) {
+    const raw = String(rel ? (this.lbRoot && String(rel).startsWith(this.lbRoot + '/') ? rel : this.lbPath(rel)) : '')
+      .replace(/\\/g, '/').replace(/^\/+/, '').replace(/\u00A0|\u202F/g, ' ');
+    const full = typeof raw.normalize === 'function' ? raw.normalize('NFC') : raw;
+    if (!full || !this.app?.vault) return null;
+    const pick = p => { const f = this.app.vault.getAbstractFileByPath?.(p); return f && !f.children ? f : null; };
+    let f = pick(full) || (full !== rel ? pick(rel) : null);
+    if (f) return f;
+    const ad = this.app.vault.adapter;
+    if (typeof ad?.reconcileInternalFile === 'function' && typeof ad?.exists === 'function') {
+      try {
+        if (await ad.exists(full)) {
+          await ad.reconcileInternalFile(full);
+          f = pick(full);
+          if (f) return f;
+        }
+      } catch {}
+    }
+    return null;
+  }
+  async openVaultNote(rel, newTab = false) {
+    const f = await this.resolveVaultFile(rel);
+    if (f) {
+      const leaf = this.app?.workspace?.getLeaf?.(newTab);
+      if (leaf && typeof leaf.openFile === 'function') { await leaf.openFile(f); return true; }
+    }
+    const ad = this.app?.vault?.adapter;
+    const full = String(this.lbPath(rel) || '').replace(/\\/g, '/').replace(/^\/+/, '');
+    if (typeof ad?.reconcileInternalFile === 'function' && typeof ad?.exists === 'function') {
+      if (!(await ad.exists(full))) throw new Error('找不到本地笔记文件：' + rel);
+      throw new Error('这篇笔记刚写盘，Obsidian 索引还没刷出来，请稍等再点一次');
+    }
+    await this.app.workspace.openLinkText(full, '', newTab);
+    return true;
+  }
   libraryUI() { return LB_MODULES.libraryUI()(obsidian); }
   openAttachments(items, refresh) {
     if (!items.length) { new Notice('附件已齐'); return; }
@@ -2525,7 +2560,7 @@ class LinkBrainActions extends Plugin {
       target=found.compare;
       if(!target) target=reader.lbArchiveCompare=ws.createLeafBySplit(reader,'horizontal');
     }
-    const file=this.app.vault.getAbstractFileByPath(this.lbPath(note));
+    const file=await this.resolveVaultFile(note);
     if(!file)throw new Error('找不到本地原文：'+note);
     const request=target.lbEvidenceRequest={};
     await target.openFile(file,{active:false,state:{mode:'preview'}});
@@ -2869,6 +2904,9 @@ class LinkBrainActions extends Plugin {
 
   async ingestInbox() {
     let file=this.app.vault.getAbstractFileByPath(this.lbPath(INBOX_FILE));
+    if(!(file instanceof TFile)){
+      file=(await this.resolveVaultFile(INBOX_FILE))||file;
+    }
     if(!(file instanceof TFile)){
       file=await this.app.vault.create(this.lbPath(INBOX_FILE),'---\ncssclasses: [lb-inbox]\n---\n\n粘贴链接或分享文案，然后运行「投喂」命令。\n');
       await this.app.workspace.getLeaf().openFile(file);

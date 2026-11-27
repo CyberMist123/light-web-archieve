@@ -196,7 +196,7 @@ function openNote(source, compare = false, context = '', fromCite = null, seg = 
   userAt = 0; dragging = false;   // 点来源这一下不是在滚（之前滚到一半的不算）
   const p = provider();
   if (!p || typeof p.openArchiveSource !== 'function') {
-    try { return Promise.resolve(app.workspace.openLinkText(lbPath(src.note), '', false)).catch(e => notice('打不开来源：' + errText(e))); }
+    try { return Promise.resolve(LB.openNote(src.note)).catch(e => notice('打不开来源：' + errText(e))); }
     catch (e) { notice('打不开来源：' + errText(e)); return; }
   }
   // 来源标题 / 卡片 / 导读只打开帖子；回答里的具体引用才定位
@@ -1911,7 +1911,7 @@ function drawActions(acts, el, t) {
     const note = mk('存成笔记', 'lbchat-savenote', 'savenote', '把这份陈列存进库里「报告」文件夹（封面、出处链接都带上，手机 Obsidian 也能看）');
     note.onclick = async () => {
       note.disabled = true;
-      try { const path = await saveBoardNote(t); if (path) { notice('已存成笔记：' + path.replace(/^.*?报告\//, '报告/'), 3000); try { await app.workspace.openLinkText(path, '', true); } catch {} } }
+      try { const path = await saveBoardNote(t); if (path) { notice('已存成笔记：' + path.replace(/^.*?报告\//, '报告/'), 3000); try { await LB.openNote(path, { newTab: true, rawPath: true }); } catch {} } }
       catch (e) { notice('没存成：' + errText(e)); }
       finally { note.disabled = false; }
     };

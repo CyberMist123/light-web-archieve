@@ -807,7 +807,99 @@ ${engrSel}::after{content:attr(data-text);position:absolute;left:0;top:0;color:t
     } catch { return null; }
     return best;
   }
-  return { root, path, provider, ensure, state, data, keep, rekeep, reuseDom, listen, onUnload, scroller, restoreScroll, onScroll, t, mark, role, otherPane, get container() { return container; },
+
+  // 1127 修复点击刚入库卡片弹英文 "File already exists."：
+  // 后台同步高频写盘 / 原子改名 (.tmp → .md) 时，Windows fs.watch 偶发漏事件，文件已在磁盘（adapter.exists=true）
+  // 但不在 vault.fileMap（getAbstractFileByPath=null）；直接调 openLinkText 会被 Obsidian 当成新建双链调 vault.create 撞名报错。
+  function normVaultPath(p) {
+    const raw = String(p || '').replace(/\\/g, '/').replace(/^\/+/, '').replace(/\u00A0|\u202F/g, ' ');
+    return typeof raw.normalize === 'function' ? raw.normalize('NFC') : raw;
+  }
+  function toVaultPath(rel, rawPath = false) {
+    const s = String(rel || '');
+    if (!s) return '';
+    return normVaultPath(rawPath || (root && s.startsWith(root + '/')) ? s : path(s));
+  }
+  function getVaultFile(full) {
+    const f = full && app?.vault?.getAbstractFileByPath?.(full);
+    return f && !f.children ? f : null;
+  }
+  async function resolveFile(rel, { rawPath = false } = {}) {
+    const full = toVaultPath(rel, rawPath);
+    if (!full || !app?.vault) return null;
+    let f = getVaultFile(full);
+    if (f) return f;
+    const ad = app.vault.adapter;
+    if (typeof ad?.reconcileInternalFile === 'function' && typeof ad?.exists === 'function') {
+      try {
+        if (await ad.exists(full)) {
+          await ad.reconcileInternalFile(full);
+          f = getVaultFile(full);
+          if (f) return f;
+        }
+      } catch {}
+    }
+    return null;
+  }
+  function openResolvedFile(file, full, { newTab = false, openState } = {}) {
+    if (file && (/[#^|]/.test(full) || openState)) {
+      const leaf = app?.workspace?.getLeaf?.(newTab);
+      if (leaf && typeof leaf.openFile === 'function') {
+        Promise.resolve(leaf.openFile(file, openState)).catch(err => say('没打开：' + (err?.message || err), { kind: 'error' }));
+        return true;
+      }
+    }
+    app.workspace.openLinkText(full, '', newTab);
+    return true;
+  }
+  function openNote(rel, { newTab = false, useOtherPane = false, openState, onLeave, rawPath = false } = {}) {
+    const full = toVaultPath(rel, rawPath);
+    if (!full || !app?.workspace) return false;
+    const openOther = f => {
+      if (newTab || !useOtherPane) return false;
+      const leaf = otherPane();
+      if (!leaf || !f || typeof leaf.openFile !== 'function') return false;
+      Promise.resolve(leaf.openFile(f, { ...(openState || {}), active: false })).catch(err => say('没打开：' + (err?.message || err), { kind: 'error' }));
+      return true;
+    };
+    const f = getVaultFile(full);
+    if (f) {
+      if (openOther(f)) return true;
+      onLeave?.();
+      return openResolvedFile(f, full, { newTab, openState });
+    }
+    const ad = app.vault?.adapter;
+    // 单测假环境没有 reconcileInternalFile：保持原有同步 openLinkText 路径，兼容全部既有同步断言
+    if (typeof ad?.reconcileInternalFile !== 'function' || typeof ad?.exists !== 'function') {
+      onLeave?.();
+      app.workspace.openLinkText(full, '', newTab);
+      return true;
+    }
+    return (async () => {
+      let exists = false;
+      try { exists = !!(await ad.exists(full)); } catch {}
+      if (!exists) {
+        say('找不到本地笔记文件：' + rel, { kind: 'error' });
+        return false;
+      }
+      try { await ad.reconcileInternalFile(full); } catch {}
+      const reconciled = getVaultFile(full);
+      if (reconciled) {
+        if (openOther(reconciled)) return true;
+        onLeave?.();
+        const leaf = app.workspace?.getLeaf?.(newTab);
+        if (leaf && typeof leaf.openFile === 'function') {
+          await leaf.openFile(reconciled, openState);
+          return true;
+        }
+        app.workspace.openLinkText(full, '', newTab);
+        return true;
+      }
+      say('这篇笔记刚写盘，Obsidian 索引还没刷出来，请稍等再点一次', { kind: 'warn' });
+      return false;
+    })().catch(err => { say('没打开：' + (err?.message || err), { kind: 'error' }); return false; });
+  }
+  return { root, path, provider, ensure, state, data, keep, rekeep, reuseDom, listen, onUnload, scroller, restoreScroll, onScroll, t, mark, role, otherPane, resolveFile, openNote, get container() { return container; },
     brandTitleText, brandFontCss, brandCss, brandTitle, BRAND_FONT_STACK, spaceSwitch, portalInfo, openPortal, portalJump, siteHeaderCss,
     // 1027 样式集（CONVENTIONS「样式集」）
     applyTheme, themeVars: lbThemeVars, TOKENS_CSS: LB_SHARED_CSS.slice(0, LB_SHARED_CSS.indexOf('/* lb-tokens:end */') + 19).trim(),

@@ -2804,7 +2804,7 @@ function openCite(id) {
   const fail = e => LB.say('打不开原文：' + errText(e), { kind: 'error' });
   try {
     if (p && typeof p.openArchiveSource === 'function') return Promise.resolve(p.openArchiveSource(it.note, LB.container, false, [])).catch(fail);
-    return Promise.resolve(app.workspace.openLinkText(LB.path(it.note), '', false)).catch(fail);
+    return Promise.resolve(LB.openNote(it.note)).catch(fail);
   } catch (e) { fail(e); return null; }
 }
 

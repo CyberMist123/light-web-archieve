@@ -82,6 +82,7 @@ module.exports = function (obsidian, plugin) {
     try { items = await catalogItems(); } catch (e) { throw new Error('读不到目录数据：' + e.message); }
     const it = items.find(x => x && (x.id === itemId || x.item_id === itemId));
     if (!it || !it.note) throw new Error('库里找不到这一篇（可能已经删了）');
+    if (typeof plugin.openVaultNote === 'function') { await plugin.openVaultNote(it.note, false); return; }
     const target = plugin.lbPath(it.note);
     const f = plugin.app?.vault?.getAbstractFileByPath?.(target) || plugin.app?.vault?.getAbstractFileByPath?.(it.note);
     const leaf = f && plugin.app?.workspace?.getLeaf?.(false);

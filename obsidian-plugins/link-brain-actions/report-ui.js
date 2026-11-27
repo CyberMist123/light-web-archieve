@@ -77,6 +77,7 @@ module.exports = function (obsidian, plugin) {
 
   async function openNote(note) {
     if (!note) throw new Error('这一篇还没生成正文');
+    if (typeof plugin.openVaultNote === 'function') { await plugin.openVaultNote(note, false); return; }
     await plugin.app.workspace.openLinkText(plugin.lbPath(note), '', false);
   }
 
