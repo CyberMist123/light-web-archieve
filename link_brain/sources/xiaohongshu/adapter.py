@@ -1139,8 +1139,9 @@ def _detail_kwargs(comment_floors: int | str | None, expand_floors: list[str] | 
         out = {"full_comments": True, "comment_limit": 100_000, "timeout": 1500}  # 1017：「全部」不设楼数上限
     else:
         # 0929 Owner：10 楼也要展开楼中楼（load_all_comments=false 只给首屏，不点「展开回复」）
+        # 1202：常规入库给 240 秒评论预算，够普通帖抓齐 20 楼，又避免新收藏的大热帖一开卡死 10 分钟
         floors = max(int(comment_floors), 10)
-        out = {"full_comments": True, "comment_limit": floors, "timeout": 600}
+        out = {"full_comments": True, "comment_limit": floors, "timeout": 600, "comment_budget_s": 240}
     if budget_s:
         out.update(comment_budget_s=int(budget_s), timeout=min(out["timeout"], int(budget_s) + 90))
     if fill:

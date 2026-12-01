@@ -477,3 +477,37 @@ def test_note_failure_advances_stuck_backoff_on_retry(tmp_path, monkeypatch, cap
     assert comment_fill.is_stuck(state2, 10) is True
     rows = [r for r in problems.load() if r.get("step") == comment_fill.STEP and r.get("item_id") == ITEM]
     assert len(rows) == 1
+
+
+def test_survey_skips_giant_notes_unless_explicitly_requested(tmp_path, monkeypatch, capsys):
+    setup_env(tmp_path, monkeypatch)
+    _ingest(monkeypatch, capsys, _raw([_floor("c1", 355, 5)], has_more=False, comment_count=356))
+    later = _later(monkeypatch, 60)
+    sv = comment_fill.survey(now=later)
+    assert sv["pending"] == 0 and sv["ready"] == [] and sv["missing"] == 0
+    assert [e["item_id"] for e in sv["giant"]] == [ITEM]
+    # 手动指定 / max_missing=0 时照常放行
+    sv_manual = comment_fill.survey(now=later, max_missing=0)
+    assert [e["item_id"] for e in sv_manual["ready"]] == [ITEM]
+    monkeypatch.setattr(xhs, "fetch_detail", lambda *a, **k: _raw([_floor("c1", 355, 355)], has_more=False, comment_count=356, cl={
+        "floor_limit": 10, "stop_reason": "end", "replies_partial": []}))
+    out = comment_fill.fill_one(ITEM, manual=True)
+    assert out["done"] is True
+
+
+def test_survey_sorts_smallest_missing_first_regardless_of_attempts(tmp_path, monkeypatch):
+    setup_env(tmp_path, monkeypatch)
+    now = datetime.now().astimezone()
+    monkeypatch.setattr(comment_fill, "_objects", lambda: [("xiaohongshu", "n1"), ("xiaohongshu", "n2")])
+    monkeypatch.setattr(comment_fill, "current_source", lambda k, sid: (
+        {}, {"note": {"title": sid},
+             "comments": [{"comment_id": "c1", "sub_comment_count": 105 if sid == "n1" else 15,
+                           "sub_comments": [{"comment_id": f"r{i}"} for i in range(5)]}],
+             "capture": {"comment_load": {"has_more": False}}}
+    ))
+    monkeypatch.setattr(comment_fill, "load_state", lambda k, sid: {"attempts": 5 if sid == "n2" else 0})
+    monkeypatch.setattr(comment_fill, "last_open", lambda s, st: now - timedelta(hours=2))
+    from link_brain.sources.xiaohongshu import restricted as restricted_mod
+    monkeypatch.setattr(restricted_mod, "is_restricted", lambda sid: False)
+    sv = comment_fill.survey(floors=10, now=now)
+    assert [e["source_id"] for e in sv["ready"]] == ["n2", "n1"]

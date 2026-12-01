@@ -51,6 +51,8 @@ FRUITLESS_LIMIT = 3
 NOT_OUR_TRY = {"sub_paused", "throttled", "risk"}
 # 1126：同一篇 24 小时内后台最多开这么多次（以前只有「隔 45 分钟」，一天能开二十几次）。手动「再试一次」不受管。
 DAILY_OPENS_PER_NOTE = int(os.environ.get("LWA_FILL_OPENS_PER_DAY") or 3)
+# 1202：前 N 楼缺口超过这么多条的超大热帖（多半是测试抓全文用的）不进后台自动队列，只在手动「抓全部评论」/ --only 时补（0 = 不限）。
+AUTO_SKIP_MISSING = int(os.environ.get("LWA_FILL_MAX_MISSING") or 300)
 SETTLED_REASONS = ("count_mismatch",)   # 读取组件说「展开到底了，原站显示的数比能看到的多（删除 / 折叠）」：读多少次都一样，不算缺口
 STATE_NAME = "comments-fill.json"
 STATUS_NAME = "comments-fill-status.json"
@@ -508,15 +510,16 @@ def opens_within(state: dict[str, Any], minutes: int, now: datetime | None = Non
 
 
 def survey(floors: int | None = None, now: datetime | None = None, gap_min: int | None = None,
-           window: tuple[int, int] | None = None) -> dict[str, Any]:
+           window: tuple[int, int] | None = None, max_missing: int | None = None) -> dict[str, Any]:
     """全库还有哪些篇要续：ready（现在就能续，缺得少的在前）/ cooling（同一篇 45 分钟内刚开过）/ stuck（进了问题面板）/
-    restricted（1011：网页版要验证才能看，等用户点「打开验证」，不再自动开页）。
-    gap_min / window（1018，--only 用）：同一篇隔几分钟再开、(分钟, 最多几次) 窗口内开页次数上限。"""
+    restricted（1011：网页版要验证才能看，等用户点「打开验证」，不再自动开页）/ giant（1202：缺口超过 max_missing 的热帖，后台跳过）。
+    gap_min / window（1018，--only 用）：同一篇隔几分钟再开、(分钟, 最多几次) 窗口内开页次数上限；max_missing=0 不跳过热帖。"""
     from . import restricted as restricted_mod
     floors = floors or floor_target()
     now = now or _now()
     gap = gap_min or fill_gap_min()
-    ready, cooling, stuck, restricted = [], [], [], []
+    cap_missing = AUTO_SKIP_MISSING if max_missing is None else max(0, int(max_missing))
+    ready, cooling, stuck, restricted, giant = [], [], [], [], []
     missing = 0
     for source_key, source_id in _objects():
         if source_key != "xiaohongshu":
@@ -542,6 +545,9 @@ def survey(floors: int | None = None, now: datetime | None = None, gap_min: int 
         if restricted_mod.is_restricted(source_id):
             restricted.append(entry)
             continue
+        if cap_missing > 0 and sc["missing"] > cap_missing:
+            giant.append(entry)
+            continue
         missing += sc["missing"]
         last = last_open(source, state)
         recent = opens_within(state, window[0], now) if window else []
@@ -559,11 +565,11 @@ def survey(floors: int | None = None, now: datetime | None = None, gap_min: int 
             cooling.append(entry)
         else:
             ready.append(entry)
-    # 缺得少的先补（大多数笔记只缺几条，补完一篇算一篇）；同样多的按续过的次数少的在前
-    ready.sort(key=lambda e: (e["attempts"] > 0, e["missing"] if e["missing"] else 1_000_000, e["item_id"]))
+    # 1202：永远优先补缺得少的普通帖（不管之前试过几次），小缺口几分钟一篇先清完
+    ready.sort(key=lambda e: (e["missing"] if e["missing"] else 1_000_000, e["attempts"], e["item_id"]))
     cooling.sort(key=lambda e: e["eligible_at"])
     return {"floors": floors, "ready": ready, "cooling": cooling, "stuck": stuck, "restricted": restricted,
-            "missing": missing, "pending": len(ready) + len(cooling)}
+            "giant": giant, "missing": missing, "pending": len(ready) + len(cooling)}
 
 
 # --------------------------------------------------------------------------
@@ -1333,7 +1339,7 @@ def run(args, *, sleep: Callable[[float], None] = time.sleep, clock: Callable[[]
         补过一篇 / 冷却到点（dirty）或楼数设置变了立刻重算。"""
         stale = clock() - float(sv_cache["at"]) > SURVEY_EVERY_S
         if sv_cache["sv"] is None or sv_cache["dirty"] or sv_cache["floors"] != floors or stale:
-            sv_cache["sv"] = (survey(floors, gap_min=ONLY_GAP_MIN, window=(ONLY_WINDOW_MIN, ONLY_MAX_OPENS)) if only
+            sv_cache["sv"] = (survey(floors, gap_min=ONLY_GAP_MIN, window=(ONLY_WINDOW_MIN, ONLY_MAX_OPENS), max_missing=0) if only
                               else survey(floors))
             sv_cache.update(at=clock(), floors=floors, dirty=False)
         return sv_cache["sv"]
@@ -1515,7 +1521,7 @@ def run(args, *, sleep: Callable[[float], None] = time.sleep, clock: Callable[[]
         exit_code = 5
     finally:
         try:
-            sv = survey(floor_target())
+            sv = survey(floor_target(), max_missing=0) if only else survey(floor_target())
             status.counts(sv)
             if since_catalog or any(d.get("filled") for d in done):
                 _rebuild_catalog()
