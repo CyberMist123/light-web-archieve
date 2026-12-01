@@ -441,3 +441,39 @@ def test_same_note_opened_at_most_n_times_a_day(tmp_path, monkeypatch, capsys):
     # 45 分钟间隔和一天上限同时管着：说晚的那个时刻
     sv = comment_fill.survey(now=now - timedelta(hours=2) + timedelta(minutes=10))   # 刚开过 10 分钟
     assert sv["cooling"][0]["eligible_at"] == (now + timedelta(hours=4)).isoformat(timespec="seconds")
+
+
+def test_note_failure_records_history_for_daily_cap(tmp_path, monkeypatch, capsys):
+    setup_env(tmp_path, monkeypatch)
+    _ingest(monkeypatch, capsys, _raw([_floor("c1", 9, 2)]))
+    now = datetime.now().astimezone()
+    monkeypatch.setattr(comment_fill, "_now", lambda: now)
+    monkeypatch.setattr(comment_fill, "DAILY_OPENS_PER_NOTE", 2)
+    comment_fill.note_failure(ITEM, "MCP get_feed_detail 报错: 笔记不可访问")
+    comment_fill.note_failure(ITEM, "MCP get_feed_detail 报错: 笔记不可访问")
+    state = comment_fill.load_state("xiaohongshu", NOTE_ID)
+    assert len(comment_fill.opens_within(state, 24 * 60, now)) == 2
+    sv = comment_fill.survey(now=now + timedelta(minutes=50))
+    assert sv["ready"] == [] and [e["item_id"] for e in sv["cooling"]] == [ITEM]
+    assert sv["cooling"][0]["eligible_at"] == (now + timedelta(hours=24)).isoformat(timespec="seconds")
+
+
+def test_note_failure_advances_stuck_backoff_on_retry(tmp_path, monkeypatch, capsys):
+    setup_env(tmp_path, monkeypatch)
+    _ingest(monkeypatch, capsys, _raw([_floor("c1", 9, 2)]))
+    base = datetime.now().astimezone()
+    monkeypatch.setattr(comment_fill, "_now", lambda: base)
+    for _ in range(comment_fill.NO_PROGRESS_LIMIT):
+        comment_fill.note_failure(ITEM, "MCP get_feed_detail 报错: 笔记不可访问")
+    state = comment_fill.load_state("xiaohongshu", NOTE_ID)
+    assert state["stuck"] is True and state["stuck_rounds"] == 0
+    later = base + timedelta(days=4)
+    monkeypatch.setattr(comment_fill, "_now", lambda: later)
+    assert comment_fill.stuck_retry_due(state, later) is True
+    comment_fill.note_failure(ITEM, "MCP get_feed_detail 报错: 笔记不可访问")
+    state2 = comment_fill.load_state("xiaohongshu", NOTE_ID)
+    assert state2["stuck_rounds"] == 1
+    assert state2["stuck_at"] == later.isoformat(timespec="seconds")
+    assert comment_fill.is_stuck(state2, 10) is True
+    rows = [r for r in problems.load() if r.get("step") == comment_fill.STEP and r.get("item_id") == ITEM]
+    assert len(rows) == 1

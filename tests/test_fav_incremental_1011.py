@@ -80,7 +80,13 @@ def test_read_mode_rules(monkeypatch):
     _snapshot(["a"], days_ago=7, now=monday)
     assert favorites.read_mode(now=monday)[0] == "incremental", "1126：7 天不再逼全量"
     _snapshot(["a"], days_ago=14, now=monday)
+    monkeypatch.delenv("LWA_FAV_FULL_MAX_DAYS", raising=False)
+    assert favorites.read_mode(now=monday) == ("incremental", ""), "1202 起默认取消按天自动全量"
+    _snapshot(["a"], days_ago=30, now=monday)
+    assert favorites.read_mode(now=monday) == ("incremental", "")
+    monkeypatch.setenv("LWA_FAV_FULL_MAX_DAYS", "14")
     assert favorites.read_mode(now=monday) == ("full", "上次全量超过 14 天")
+    monkeypatch.delenv("LWA_FAV_FULL_MAX_DAYS", raising=False)
     _snapshot(["a"], days_ago=1, now=monday)
     favorites.mark_full_next("按名单抓连着失败")
     assert favorites.read_mode(now=monday)[0] == "full"
@@ -100,7 +106,7 @@ def test_incremental_posts_known_ids_and_merges_backlog(env, monkeypatch, capsys
                                                   "incremental": True, "has_more": True})
     code, out = _run(capsys)
     method, _, body = reader.fav_calls()[0]
-    assert method == "POST" and body["stop_after_known"] == 20 and body["expect"] == 1233
+    assert method == "POST" and body["stop_after_known"] == 30 and body["expect"] == 1233
     assert set(old) <= set(body["known_ids"]) and not (set(new) & set(body["known_ids"]))
     assert len(reader.fav_calls()) == 1, "一晚只读一次收藏"
     assert code == 0, out
@@ -164,6 +170,35 @@ def test_from_snapshot_skips_when_snapshot_is_stale(env, monkeypatch, capsys):
     Reader(monkeypatch, lambda m, body: pytest.fail("不读列表"))
     code, out = _run(capsys, from_snapshot=True)
     assert code == 0 and env.fetched == [] and "名单" in out["note"]
+
+
+def test_partial_full_read_clears_full_next(env, monkeypatch):
+    old = _ids(4, "dddddddddddddddd")
+    _snapshot(old, days_ago=20)
+    favorites.mark_full_next("按名单抓连着失败")
+    assert favorites.read_mode()[0] == "full"
+    Reader(monkeypatch, lambda m, body: {"nickname": "alice", "items": [_fav(old[0])],
+                                         "partial": True, "stop_reason": "budget"})
+    favorites.fetch_favorites(limit=0, mode="full")
+    snap = favorites.load_snapshot()
+    assert len(snap["items"]) == 4 and "full_next" not in snap
+    assert favorites.read_mode()[0] == "incremental"
+
+
+def test_from_snapshot_uses_recent_incremental_at(env, monkeypatch, capsys):
+    old = _ids(3, "aaaaaaaaaaaaaaaa")
+    now = datetime.now().astimezone()
+    storage.archive_root().mkdir(parents=True, exist_ok=True)
+    storage.write_json(favorites.fav_list_path(), {
+        "schema_version": 1,
+        "full_at": (now - timedelta(days=20)).isoformat(timespec="seconds"),
+        "at": (now - timedelta(days=1)).isoformat(timespec="seconds"),
+        "items": [_fav(i, "OLD") for i in old],
+    })
+    Reader(monkeypatch, lambda m, body: pytest.fail("按名单补抓不许读收藏列表"))
+    code, out = _run(capsys, from_snapshot=True)
+    assert code == 0 and sorted(env.fetched) == sorted(old)
+    assert out["read_mode"] == "snapshot"
 
 
 def test_snapshot_failures_force_full_read_next_time(env, monkeypatch, capsys, not_sunday):

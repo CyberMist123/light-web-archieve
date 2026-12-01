@@ -754,7 +754,7 @@ def _settle(source_key: str, source_id: str, state: dict[str, Any], item_id: str
     state["no_progress"] = 0
     state.pop("fruitless", None)
     state["done_at"] = _now().isoformat(timespec="seconds")
-    for k in ("stuck", "stuck_floors", "stuck_at", "stuck_reason"):
+    for k in ("stuck", "stuck_floors", "stuck_at", "stuck_reason", "stuck_rounds"):
         state.pop(k, None)
     save_state(source_key, source_id, state)
     problems.resolve(STEP, item_id)
@@ -782,11 +782,18 @@ def note_failure(item_id: str, error: str) -> None:
     state["last_at"] = now
     state["no_progress"] = _int(state.get("no_progress")) + 1
     state["last_error"] = str(error)[:200]
-    if state["no_progress"] >= NO_PROGRESS_LIMIT and not state.get("stuck"):
+    hist = list(state.get("history") or [])[-7:]
+    hist.append({"at": now, "mode": "error", "error": str(error)[:200]})
+    state["history"] = hist
+    if state["no_progress"] >= NO_PROGRESS_LIMIT:
         floors = floor_target()
-        state.update(stuck=True, stuck_floors=floors, stuck_at=now, stuck_reason=f"这篇读不出来：{error}"[:200])
-        problems.report(STEP, CODE_INCOMPLETE, f"评论续读连着 {state['no_progress']} 次没成：{error}"[:300],
-                        item_id=item_id, action="gave_up")
+        was_stuck = bool(state.get("stuck"))
+        rounds = _int(state.get("stuck_rounds")) + (1 if was_stuck else 0)
+        state.update(stuck=True, stuck_floors=floors, stuck_at=now,
+                     stuck_reason=f"这篇读不出来：{error}"[:200], stuck_rounds=rounds)
+        if not was_stuck:
+            problems.report(STEP, CODE_INCOMPLETE, f"评论续读连着 {state['no_progress']} 次没成：{error}"[:300],
+                            item_id=item_id, action="gave_up")
     save_state(row["source"], row["source_id"], state)
 
 

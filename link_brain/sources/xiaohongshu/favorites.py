@@ -28,8 +28,9 @@
 
 1011 增量读（作者本机：每晚把 1230 条收藏整份滚一遍，隔一晚撞一次滑块）：
 - 平时只读最新那一段：`POST /api/v1/favorites` 带已知 id（上次全量名单 + 已在库的 + 回收站里的），读取服务从最新往下
-  连着碰到 `LWA_FAV_STOP_KNOWN`（默认 20）篇已知的就停（stop_reason=known_streak，`incremental=true`）；
-- 全量（滚到底）只在：上次全量超过 14 天（1126 起；以前 7 天）、每周那天（`LWA_FAV_FULL_WEEKDAY`，1126 起默认 -1 = 不按星期）、
+  连着碰到 `LWA_FAV_STOP_KNOWN`（默认 30）篇已知的就停（stop_reason=known_streak，`incremental=true`）；
+- 全量（滚到底）只在：默认取消按天自动全量（`FULL_MAX_DAYS=0`，1202 起；设 `LWA_FAV_FULL_MAX_DAYS>0` 才启用）、
+  每周那天（`LWA_FAV_FULL_WEEKDAY`，1126 起默认 -1 = 不按星期）、
   没有全量名单、上一晚按名单抓连着失败（口令可能过期了）、或明确要（`--full`）。全量负责：名单（判删除 / 补积压）、
   口令刷新、条数基准；
 - 全量名单存在 `_archive/fav-list.json`（最新在前）：增量那晚的待抓清单 = 读到的最新一段 + 名单里其余的（积压从这里接着补，
@@ -87,10 +88,10 @@ SOFT_STOP_TEXT = {
 
 
 FAV_LIST_NAME = "fav-list.json"
-STOP_KNOWN_DEFAULT = 20
-# 1126：完整滚到底（1400+ 条、滚 140 多下、7 分钟）是撞验证最可疑的一步（10 月初每晚全量隔天一撞；10-25 / 11-01 / 11-13
-# 都是滚到半路被拦）。改成每 14 天一次、默认不再按星期加一次；按名单补抓的口令照旧只认 7 天内的名单（SNAPSHOT_FRESH_DAYS）。
-FULL_MAX_DAYS = 14
+STOP_KNOWN_DEFAULT = 30
+# 1202：收藏 1500+ 条时单趟全量滚到底既超 7 分钟预算又常在第 6 分钟撞 HTTP 461 滑块，且 partial=true 不刷新 full_at 会锁死成
+# 「次次全量」。取消默认按天自动全量（FULL_MAX_DAYS=0，设 LWA_FAV_FULL_MAX_DAYS>0 可恢复），平时稳定走 30 篇已知缓冲的增量。
+FULL_MAX_DAYS = 0
 FULL_WEEKDAY_DEFAULT = -1           # 不按星期（设 0–6 = 每周那天再加一次，datetime.weekday()：周一 = 0）
 SNAPSHOT_FRESH_DAYS = 7
 # 1126：一天（24 小时）里最多读几次收藏列表（不管谁点的；限频挡回来的不算）。11-01 那天 3 个半小时读了 6 次，之后就一切就弹验证。
@@ -153,9 +154,10 @@ def read_mode(*, force_full: bool = False, now: datetime | None = None) -> tuple
         return "full", "还没有全量名单"
     if snap.get("full_next"):
         return "full", "上一晚按名单抓连着失败，口令可能过期了"
+    max_days = _env_int("LWA_FAV_FULL_MAX_DAYS", FULL_MAX_DAYS)
     full_at = _parse_ts(snap.get("full_at"))
-    if full_at is None or now - full_at >= timedelta(days=FULL_MAX_DAYS):
-        return "full", f"上次全量超过 {FULL_MAX_DAYS} 天"
+    if max_days > 0 and (full_at is None or now - full_at >= timedelta(days=max_days)):
+        return "full", f"上次全量超过 {max_days} 天"
     weekday = _env_int("LWA_FAV_FULL_WEEKDAY", FULL_WEEKDAY_DEFAULT)
     if 0 <= weekday <= 6 and now.weekday() == weekday and full_at.date() != now.date():
         return "full", "每周一次的全量"
@@ -212,7 +214,7 @@ def merge_with_snapshot(items: list[dict[str, Any]], snap: dict[str, Any]) -> li
     return [*items, *rest]
 
 
-def _remember_list(items: list[dict[str, Any]], *, full: bool) -> None:
+def _remember_list(items: list[dict[str, Any]], *, full: bool, clear_full_next: bool = False) -> None:
     """全量读全：名单整份换掉（full_at = 现在）；增量 / 一截：读到的合进名单最前面，其余原样，full_at 不动。"""
     now = datetime.now().astimezone().isoformat(timespec="seconds")
     # 1026：名单记下是哪个号的（登哪个号同步哪个号，按名单补抓时 favorited_by 照名单的号记）
@@ -229,7 +231,10 @@ def _remember_list(items: list[dict[str, Any]], *, full: bool) -> None:
         mark_full_next("换了号：名单是上一个号的，下次读全量")
         return  # 别把这个号的一截合进上一个号的名单
     merged = [_slim({k: v for k, v in x.items() if k != "_src"}) for x in merge_with_snapshot(items, snap)]
-    _save_snapshot({**snap, "at": now, "items": merged})
+    updated = {**snap, "at": now, "items": merged}
+    if clear_full_next and items:
+        updated.pop("full_next", None)
+    _save_snapshot(updated)
 
 
 def mark_full_next(why: str) -> None:
@@ -322,7 +327,7 @@ def fetch_favorites(*, limit: int = 50, verbose: bool = False, mode: str = "full
     except (TypeError, ValueError):
         last = 0
     full = not incremental and not partial and bool(items) and not suspicious_reason(len(items), last, _LAST_READ)
-    _remember_list(items, full=full)
+    _remember_list(items, full=full, clear_full_next=(mode == "full" and bool(items)))
     if incremental:
         snap = load_snapshot()
         items = merge_with_snapshot(items, snap)
@@ -621,9 +626,11 @@ def sync_favorites(
     if mode == "snapshot":
         snap = load_snapshot()
         full_at = _parse_ts(snap.get("full_at"))
-        if not snap.get("items") or full_at is None or \
-                datetime.now().astimezone() - full_at >= timedelta(days=SNAPSHOT_FRESH_DAYS):
-            note = "还没有新近的收藏名单（7 天内读过全量才有），这次不按名单补抓"
+        at_ts = _parse_ts(snap.get("at"))
+        snap_at = max((t for t in (full_at, at_ts) if t is not None), default=None)
+        if not snap.get("items") or snap_at is None or \
+                datetime.now().astimezone() - snap_at >= timedelta(days=SNAPSHOT_FRESH_DAYS):
+            note = "还没有新近的收藏名单（7 天内更新过才有效），这次不按名单补抓"
             print(f"[sync-favorites] {note}", file=sys.stderr)
             return {"favorites": 0, "synced": 0, "items": [], "read_mode": "snapshot", "note": note}
         cfg = accounts.config()
@@ -637,7 +644,7 @@ def sync_favorites(
         if limit and limit > 0:
             favs = favs[:limit]
         read_label = "snapshot"
-        print(f"[sync-favorites] 不读收藏列表，按名单（{full_at:%m-%d} 全量）补抓：共 {len(favs)} 条", file=sys.stderr)
+        print(f"[sync-favorites] 不读收藏列表，按名单（{snap_at:%m-%d}）补抓：共 {len(favs)} 条", file=sys.stderr)
     else:
         rmode, why = read_mode(force_full=(mode == "full"))
         read_label = rmode
