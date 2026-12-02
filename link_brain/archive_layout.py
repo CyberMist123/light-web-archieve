@@ -33,8 +33,10 @@ CONTENT_START = "<!-- link-brain:content:start -->"
 CONTENT_END = "<!-- link-brain:content:end -->"
 CACHE_HINT = (
     "首次打开 Obsidian 前请处理旧索引缓存，避免 Obsidian 核对数万条已移出文件时卡死 90 秒以上：\n"
-    "  推荐做法：关闭当前库窗口后，用独立 --user-data-dir 打开，或在默认 profile 退出 Obsidian 后"
-    "移除并重新注册该库（见迁移说明）。库内 .obsidian/ 插件配置与工作区不会丢失。"
+    "  推荐做法：完全退出 Obsidian，把 Obsidian 应用数据目录里的 IndexedDB 文件夹改名留作备份"
+    "（Windows 是 %APPDATA%\\obsidian\\IndexedDB），再正常打开（实测 1–2 秒就绪，插件信任、配置与工作区都保留；"
+    "同一 Obsidian 里的其他库下次打开会顺手重建一次缓存）。\n"
+    "  备选：在库切换器里移除本库再重新打开该文件夹（要再点一次信任插件）。"
 )
 
 # ---- 精确字段匹配正则（只认机器生成的路径字段，不扫普通正文） ----
