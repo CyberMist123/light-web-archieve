@@ -467,6 +467,33 @@ def migrate_db_paths(conn: sqlite3.Connection, vault: Path, target_layout: str) 
     return counts
 
 
+def count_db_path_changes(db_path: Path, vault: Path, target_layout: str) -> dict[str, int]:
+    """只读统计 index.db 里按 target_layout 需要改写路径的行数（archive-layout --dry-run 用）。"""
+    from . import layout
+    counts = {"objects": 0, "sources": 0, "tombstones": 0}
+    if not db_path.is_file():
+        return counts
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    conn.row_factory = sqlite3.Row
+    try:
+        for row in conn.execute("SELECT object_dir FROM objects"):
+            if layout.rebase(row["object_dir"], vault, target_layout) != row["object_dir"]:
+                counts["objects"] += 1
+        for row in conn.execute("SELECT raw_dir FROM sources"):
+            if layout.rebase(row["raw_dir"], vault, target_layout) != row["raw_dir"]:
+                counts["sources"] += 1
+        for row in conn.execute("SELECT trash_dir, cover FROM tombstones"):
+            nt = layout.rebase(row["trash_dir"], vault, target_layout) if row["trash_dir"] else row["trash_dir"]
+            nc = layout.rebase(row["cover"], vault, target_layout) if row["cover"] else row["cover"]
+            if nt != row["trash_dir"] or nc != row["cover"]:
+                counts["tombstones"] += 1
+    except sqlite3.Error:
+        pass
+    finally:
+        conn.close()
+    return counts
+
+
 def latest_source_sha256(conn: sqlite3.Connection, item_id: str) -> str | None:
     """最新版本的内容指纹。
 

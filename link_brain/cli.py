@@ -488,6 +488,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="颜色（默认黄）；已经划过的给个不同颜色 = 换色")
     p.add_argument("--json", action="store_true", help="最后一行输出 JSON（插件用）")
 
+    from . import archive_layout as archive_layout_mod
+    archive_layout_mod.add_parser(sub)
+
     return parser
 
 
@@ -676,7 +679,7 @@ def main(argv: list[str] | None = None) -> int:
         return _crashed(args.command, exc)
     finally:
         # 10-03 同步记录：这一步攒下的结果并进这次同步那行（sync-log.jsonl）；插件「立即同步」自己开的那次收尾
-        if args.command != "synclog":
+        if args.command not in ("synclog", "archive-layout"):
             synclog.finish_command(args.command, args, code)
 
 
@@ -767,6 +770,10 @@ def _account_lock(args, owner: str, on_wait=None):
 
 
 def _dispatch(args) -> int:
+    if args.command == 'archive-layout':
+        from . import archive_layout
+        return archive_layout.run(args)
+
     if args.command == 'watch':
         from . import watch
         return watch.run(args)
