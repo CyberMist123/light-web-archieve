@@ -12,7 +12,7 @@ const shell = require('../_obsidian_shell.cjs');
 
 const ROOT = 'obsidian-plugins/link-brain-actions';
 const MODS = ['main', 'home-ui', 'remote-ui', 'schedule-ui', 'onboarding-ui', 'index-ui', 'skills-ui', 'usage-ui', 'settings-pages', 'settings-v6', 'provider-icons', 'lb-theme',
-  'library-ui', 'problems-ui', 'report-ui', 'player-ui'];
+  'library-ui', 'problems-ui', 'report-ui', 'player-ui', 'archive-layout'];
 const sources = Object.fromEntries(MODS.map(n => [n + '.js', fs.readFileSync(path.join(shell.ROOT, ROOT, n + '.js'), 'utf8')]));
 const REPORT = !!process.env.LWA_DIALOG_REPORT;
 const WIDTHS = [390, 700, 900, 1200, 1600];

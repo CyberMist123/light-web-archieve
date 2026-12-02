@@ -36,7 +36,7 @@ const rd = p => fs.readFileSync(path.join(ROOT, p), 'utf8');
       <div class="lb-main"><div class="lb-scroll"><p>合成的 B 站视频笔记正文。</p></div></div></div>
       <div class="block-language-dataviewjs" id="dvc"></div>
     </main></div></body></html>`);
-  await page.evaluate(async ({ nav, dm, annot, files }) => {
+  await page.evaluate(async ({ nav, dm, al, annot, files }) => {
     Element.prototype.createEl = function (tag, o = {}) { const e = document.createElement(tag); if (o.cls) e.className = o.cls; if (o.text != null) e.textContent = o.text; if (o.attr) for (const [k, v] of Object.entries(o.attr)) e.setAttribute(k, v); this.append(e); return e; };
     Element.prototype.setText = function (s) { this.textContent = s; };
     Element.prototype.empty = function () { this.textContent = ''; };
@@ -49,15 +49,16 @@ const rd = p => fs.readFileSync(path.join(ROOT, p), 'utf8');
     const bus = new Map();
     const workspace = { on(n, f) { const r = { n, f }; (bus.get(n) || bus.set(n, new Set()).get(n)).add(r); return r; }, offref(r) { bus.get(r.n)?.delete(r); }, trigger(n, ...a) { for (const r of [...(bus.get(n) || [])]) r.f(...a); }, getLeavesOfType: () => [] };
     const app = { vault: { adapter }, workspace, plugins: { plugins: {} } };
-    const dmMod = { exports: {} }; new Function('module', 'exports', 'require', dm)(dmMod, dmMod.exports, () => ({}));
+    const alMod = { exports: {} }; new Function('module', 'exports', 'require', al)(alMod, alMod.exports, () => ({}));
+    const dmMod = { exports: {} }; new Function('module', 'exports', 'require', dm)(dmMod, dmMod.exports, p => (p === './archive-layout.js' ? alMod.exports : {}));
     window.DM = dmMod.exports;
     const host = { app, settings: { media: { loop: true } }, async saveSettings() {}, markSettingDirty() {}, register() {}, registerDomEvent(el, n, f, o) { el.addEventListener(n, f, o); }, registerEvent() {}, lbPath: p => p };
-    const m = { exports: {} }; new Function('require', 'module', nav)(p => (p === './danmaku.js' ? dmMod.exports : {}), m);
+    const m = { exports: {} }; new Function('require', 'module', nav)(p => (p === './danmaku.js' ? dmMod.exports : p === './archive-layout.js' ? alMod.exports : {}), m);
     window.plugin = m.exports({}, host); plugin.attach();
     const dv = { container: document.getElementById('dvc'), component: { registerEvent() {} }, current: () => ({ file: { folder: '' } }) };
     const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
     await new AsyncFunction('dv', 'app', 'itemId', 'notePath', annot)(dv, app, 'bili-' + 'BV1ui000001', '_archive/bilibili/BV1ui000001/notes.json');
-  }, { nav: rd('obsidian-plugins/link-brain-actions/media-nav.js'), dm: rd('obsidian-plugins/link-brain-actions/danmaku.js'), annot: rd('link_brain/assets/annotate-view.js'), files });
+  }, { nav: rd('obsidian-plugins/link-brain-actions/media-nav.js'), dm: rd('obsidian-plugins/link-brain-actions/danmaku.js'), al: rd('obsidian-plugins/link-brain-actions/archive-layout.js'), annot: rd('link_brain/assets/annotate-view.js'), files });
   await page.waitForFunction(() => document.querySelector('.lb-media').__lbDanmaku && document.querySelector('video').readyState >= 2);
   await page.waitForTimeout(200);
   assert.ok(await page.evaluate(() => !!document.querySelector('.lb-side .lba-annot')), '批注框挪进左栏（10-31 起一律带当前时间，不再有「记在当前时间」的勾）');
