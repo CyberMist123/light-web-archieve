@@ -929,11 +929,13 @@ class LinkBrainActions extends Plugin {
     await this._readyPromise;
     try { this.hiddenMedia = LB_MODULES.hiddenMedia()(obsidian, this); this.hiddenMedia.attach(); } catch (e) { console.error('[lb] 隐藏媒体加载没挂上', e); }
     try { this.dataWatcher = LB_MODULES.dataWatcher()(this); this.dataWatcher.start(); } catch (e) { console.error('[lb] 后台数据文件轮询没挂上', e); }
-    this.register(this.onDataChanged([
+    const stopTaskWatch = this.onDataChanged([
       this.archivePath('sync-status.json'),
       this.archivePath('problems-summary.json'),
       this.archivePath('comments-fill-status.json'),
-    ], () => refreshTask().catch(console.error)));
+    ], () => refreshTask().catch(console.error));
+    if (typeof this.register === 'function') this.register(stopTaskWatch);
+    else this._stopTaskWatch = stopTaskWatch;
     if (this.layoutConflict) {
       this.taskChanged();
       this.notify('发现归档目录冲突（同时存在两套归档目录），所有写入已暂停。请打开问题列表查看处理步骤。', {
@@ -2534,6 +2536,7 @@ class LinkBrainActions extends Plugin {
     this.onloadMs = Date.now() - started;
   }
   onunload(){for(const t of this.layoutRecheckTimers||[])clearTimeout(t);this.layoutRecheckTimers=null;if(this.mobileMode){this.unloading=true;try{this.pageHost?.detach?.();}catch{}try{this.mobileStyleEl?.remove();}catch{}return;}this.unloading=true;if(this.syncTick)clearInterval(this.syncTick);clearTimeout(this.capsTimer);clearTimeout(this.onboardTimer);clearTimeout(this.fillTimer);clearTimeout(this.freshTimer);this.catalogCache=null;
+    if(this._stopTaskWatch){try{this._stopTaskWatch();}catch{}this._stopTaskWatch=null;}
     for(const k of ['noteActions','noteTools','imageActions','playerUI','indexUI','pageHost','hiddenMedia','dataWatcher','agentView']){try{this[k]?.detach?.();}catch(e){console.error('[lb] '+k+' 卸载出错',e);}}   // 批次 D 地基：四个挂载点 + 10-10 索引树 + 1202 隐藏媒体与轮询器 / 机读版视图
     // 1102：互斥长任务（一键装好 / 同步）的子进程**不杀**——它自己把进度落盘（setup-run.json、同步记录），
     // stdout 断了会切到 ~/.link-brain/logs 接着写；重开 Obsidian 时设置页按 setup-run.json 续画。只说一句。

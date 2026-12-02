@@ -259,10 +259,11 @@ function lbPageLib(dv, app, role) {
   // ── 数据版本（§5.1）+ 解析缓存（§5.2） ──
   const DATA = arc('catalog-data.json');
   const fmt = st => (st && st.mtime ? `${st.mtime}:${st.size}` : null);
-  const verCache = (G.__lbVerCache = G.__lbVerCache || {});
+  const verCache = (app?.vault && (app.vault.__lbVerCache = app.vault.__lbVerCache || {})) || {};
   // 版本看哪个文件：默认 catalog-data（仓根相对）；批注块传 {abs: notePath}（已经是库内完整路径）
   const where = rel => (rel && typeof rel === 'object' ? rel.abs : path(rebaseArchivePath(rel)));
-  // 同步版：可见布局取 Obsidian 文件索引 stat；隐藏布局（getAbstractFileByPath 为 null）退回上次 adapter.stat 读到的磁盘版本，
+  const isDotHiddenPath = full => String(full || '').split('/').some(s => s === _ARC_HID || s === _TRASH_HID);
+  // 同步版：可见布局取 Obsidian 文件索引 stat；隐藏布局点号目录（getAbstractFileByPath 恒为 null）退回上次 adapter.stat 读到的磁盘版本，
   // 绝不把 null 当「内容没变」（GPT §3.1）
   function versionSync(rel = DATA) {
     const full = where(rel);
@@ -270,15 +271,19 @@ function lbPageLib(dv, app, role) {
       const v = fmt(app.vault.getAbstractFileByPath(full)?.stat);
       if (v) { verCache[full] = v; return v; }
     } catch {}
-    return verCache[full] || null;
+    return isDotHiddenPath(full) ? (verCache[full] || null) : null;
   }
-  // 磁盘版：以 adapter.stat 为准（索引里的 stat 可能晚一拍，点号目录更不在索引里）
+  // 磁盘版：以 adapter.stat 为准（索引里的 stat 可能晚一拍，点号目录更不在索引里）；磁盘不存在时清缓存返回 null
   async function version(rel = DATA) {
     const full = where(rel);
-    try {
-      const st = await app.vault.adapter.stat?.(full);
-      if (st) { const v = fmt(st); if (v) { verCache[full] = v; return v; } }
-    } catch {}
+    if (typeof app?.vault?.adapter?.stat === 'function') {
+      try {
+        const st = await app.vault.adapter.stat(full);
+        if (!st) { delete verCache[full]; return null; }
+        const v = fmt(st);
+        if (v) { verCache[full] = v; return v; }
+      } catch {}
+    }
     return versionSync(rel);
   }
   const data = {

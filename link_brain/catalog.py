@@ -26,7 +26,7 @@ from typing import Any
 import yaml
 from pypinyin import lazy_pinyin
 
-from . import storage
+from . import layout, storage
 from .domain import collected_by, via
 from .note import annotation_text
 from .ocrtext import clean_ocr
@@ -163,9 +163,14 @@ def _note_tags(vault: Path, visible: str | None) -> list[str]:
     return out
 
 
-def _obj_rel(obj_dir: Path) -> str:
+def _obj_rel(obj_dir: Path, source: str = "", source_id: str = "") -> str:
     """对象目录的库相对写法 `<归档目录>/<source>/<id>`（1202：归档目录名跟着布局，照 obj_dir 真实所在的那层取，不写死）。"""
-    return f"{obj_dir.parent.parent.name}/{obj_dir.parent.name}/{obj_dir.name}"
+    arc = obj_dir.parent.parent.name
+    if arc in layout.ARCHIVE_NAMES:
+        return f"{arc}/{obj_dir.parent.name}/{obj_dir.name}"
+    if source and source_id:
+        return f"{layout.DIRNAMES[layout.VISIBLE][0]}/{source}/{source_id}"
+    return f"{arc}/{obj_dir.parent.name}/{obj_dir.name}"
 
 
 def _cover(obj_dir: Path, source: str, source_id: str, version: int) -> str | None:
@@ -190,13 +195,13 @@ def _cover_info(obj_dir: Path, source: str, source_id: str, version: int) -> tup
             if file:
                 w, h = media.get("width"), media.get("height")
                 ok = isinstance(w, int) and isinstance(h, int) and w > 0 and h > 0
-                return f"{_obj_rel(obj_dir)}/{file}", (w if ok else None), (h if ok else None)
+                return f"{_obj_rel(obj_dir, source, source_id)}/{file}", (w if ok else None), (h if ok else None)
     # 兜底：直接扫 assets 第一张
     assets = raw_dir / "assets"
     if assets.is_dir():
         for p in sorted(assets.iterdir()):
             if p.suffix.lower() in {".webp", ".jpg", ".jpeg", ".png", ".gif"}:
-                return f"{_obj_rel(obj_dir)}/raw/v{version:04d}/assets/{p.name}", None, None
+                return f"{_obj_rel(obj_dir, source, source_id)}/raw/v{version:04d}/assets/{p.name}", None, None
     return None, None, None
 
 
@@ -216,7 +221,7 @@ def _bili_card(obj_dir: Path, source: str, source_id: str, version: int, note: d
             file = str(media["file"])
             rel = file if file.startswith("raw/") else f"raw/v{version:04d}/{file}"
             if (obj_dir / rel).is_file():
-                out["video"] = f"{_obj_rel(obj_dir)}/{rel}"
+                out["video"] = f"{_obj_rel(obj_dir, source, source_id)}/{rel}"
             break
     return out
 

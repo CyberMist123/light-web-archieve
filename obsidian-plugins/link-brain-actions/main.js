@@ -13197,6 +13197,7 @@ var require_hidden_media = __commonJS({
       let observer = null;
       let scheduled = false;
       let attached = false;
+      let postProcRegistered = false;
       let detached = false;
       const adapter = () => plugin?.app?.vault?.adapter;
       function rewriteAllMarkdownLeaves() {
@@ -13237,6 +13238,12 @@ var require_hidden_media = __commonJS({
         const D = deps.document || (typeof document !== "undefined" ? document : null);
         const MO = deps.MutationObserver || (typeof MutationObserver !== "undefined" ? MutationObserver : null);
         if (isHidden()) {
+          if (!postProcRegistered && typeof plugin.registerMarkdownPostProcessor === "function") {
+            postProcRegistered = true;
+            plugin.registerMarkdownPostProcessor((el, ctx) => {
+              if (isHidden()) rewriteContainer(el, ctx && ctx.sourcePath || "", adapter());
+            }, -100);
+          }
           if (!observer && D && D.body && MO) {
             observer = new MO((mutations) => {
               if (hasMediaCandidate(mutations)) scheduleSweep();
@@ -13260,11 +13267,6 @@ var require_hidden_media = __commonJS({
           if (attached) return false;
           attached = true;
           detached = false;
-          if (typeof plugin.registerMarkdownPostProcessor === "function") {
-            plugin.registerMarkdownPostProcessor((el, ctx) => {
-              rewriteContainer(el, ctx && ctx.sourcePath || "", adapter());
-            }, -100);
-          }
           const ws = plugin?.app?.workspace;
           if (ws && typeof ws.on === "function" && typeof plugin.registerEvent === "function") {
             for (const ev of ["active-leaf-change", "layout-change", "file-open"]) {
@@ -14995,11 +14997,13 @@ var LinkBrainActions = class extends Plugin {
     } catch (e) {
       console.error("[lb] 后台数据文件轮询没挂上", e);
     }
-    this.register(this.onDataChanged([
+    const stopTaskWatch = this.onDataChanged([
       this.archivePath("sync-status.json"),
       this.archivePath("problems-summary.json"),
       this.archivePath("comments-fill-status.json")
-    ], () => refreshTask().catch(console.error)));
+    ], () => refreshTask().catch(console.error));
+    if (typeof this.register === "function") this.register(stopTaskWatch);
+    else this._stopTaskWatch = stopTaskWatch;
     if (this.layoutConflict) {
       this.taskChanged();
       this.notify("发现归档目录冲突（同时存在两套归档目录），所有写入已暂停。请打开问题列表查看处理步骤。", {
@@ -17337,6 +17341,13 @@ var LinkBrainActions = class extends Plugin {
     clearTimeout(this.fillTimer);
     clearTimeout(this.freshTimer);
     this.catalogCache = null;
+    if (this._stopTaskWatch) {
+      try {
+        this._stopTaskWatch();
+      } catch {
+      }
+      this._stopTaskWatch = null;
+    }
     for (const k of ["noteActions", "noteTools", "imageActions", "playerUI", "indexUI", "pageHost", "hiddenMedia", "dataWatcher", "agentView"]) {
       try {
         this[k]?.detach?.();

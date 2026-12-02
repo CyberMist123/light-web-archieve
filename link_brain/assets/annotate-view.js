@@ -338,30 +338,36 @@ async function load() {
   if (!disk.ok) { await quarantine(disk.raw); adopt({}); return; }
   adopt(disk.doc);
 }
+let persisting = 0;
 async function persist() {
   if (locked) throw new Error('批注文件读坏了，暂停保存');
-  const disk = await readDiskSettled();
-  if (!disk.ok) { await quarantine(disk.raw); throw new Error('批注文件读坏了，暂停保存'); }
-  const d = disk.doc;
-  const tomb = new Set(Array.isArray(d.deleted) ? d.deleted : []);
-  const mine = new Map(data.annotations.map(a => [akey(a), a]));
-  for (const k of base.keys()) if (!mine.has(k)) tomb.add(k);            // 本端删掉的
-  const out = (Array.isArray(d.annotations) ? d.annotations : []).filter(a => !tomb.has(akey(a)));
-  for (const [k, a] of mine) {
-    if (base.get(k) === JSON.stringify(a) || tomb.has(k)) continue;       // 没动过 / 别处已删（删除优先）
-    const i = out.findIndex(x => akey(x) === k);
-    if (i >= 0) out[i] = a; else out.push(a);                              // 本端改过的 / 新加的
+  persisting++;
+  try {
+    const disk = await readDiskSettled();
+    if (!disk.ok) { await quarantine(disk.raw); throw new Error('批注文件读坏了，暂停保存'); }
+    const d = disk.doc;
+    const tomb = new Set(Array.isArray(d.deleted) ? d.deleted : []);
+    const mine = new Map(data.annotations.map(a => [akey(a), a]));
+    for (const k of base.keys()) if (!mine.has(k)) tomb.add(k);            // 本端删掉的
+    const out = (Array.isArray(d.annotations) ? d.annotations : []).filter(a => !tomb.has(akey(a)));
+    for (const [k, a] of mine) {
+      if (base.get(k) === JSON.stringify(a) || tomb.has(k)) continue;       // 没动过 / 别处已删（删除优先）
+      const i = out.findIndex(x => akey(x) === k);
+      if (i >= 0) out[i] = a; else out.push(a);                              // 本端改过的 / 新加的
+    }
+    out.sort((x, y) => String(x.ts || '').localeCompare(String(y.ts || '')));
+    // ⭐ 由插件跑 Python 写，以磁盘为准；草稿是这一端正在打的字
+    const doc = { ...d, starred: !!d.starred, annotations: out, deleted: [...tomb].slice(-500), draft: data.draft };
+    if (!doc.deleted.length) delete doc.deleted;
+    await app.vault.adapter.write(notePath, JSON.stringify(doc, null, 2) + '\n');
+    if (LB) LB.rekeep().catch(() => {});   // 自己写的不算「别处改了」
+    const before = JSON.stringify(data.annotations);
+    adopt(doc);
+    if (JSON.stringify(data.annotations) !== before && !list.querySelector('.lba-edit-input')) renderList();
+    emitAnnots();   // 1031：弹幕层跟着换（删 / 改 / 撤销 / 新写都走这里）
+  } finally {
+    persisting--;
   }
-  out.sort((x, y) => String(x.ts || '').localeCompare(String(y.ts || '')));
-  // ⭐ 由插件跑 Python 写，以磁盘为准；草稿是这一端正在打的字
-  const doc = { ...d, starred: !!d.starred, annotations: out, deleted: [...tomb].slice(-500), draft: data.draft };
-  if (!doc.deleted.length) delete doc.deleted;
-  await app.vault.adapter.write(notePath, JSON.stringify(doc, null, 2) + '\n');
-  if (LB) LB.rekeep().catch(() => {});   // 自己写的不算「别处改了」
-  const before = JSON.stringify(data.annotations);
-  adopt(doc);
-  if (JSON.stringify(data.annotations) !== before && !list.querySelector('.lba-edit-input')) renderList();
-  emitAnnots();   // 1031：弹幕层跟着换（删 / 改 / 撤销 / 新写都走这里）
 }
 // 1023：自动保存的状态常亮在标题行右边；flash 用于一次性提示（别的动作），会淡掉
 function saving() { clearTimeout(flash._t); saveHint.removeClass?.('is-ok'); saveHint.addClass?.('is-busy'); saveHint.setText('保存中…'); saveHint.style.opacity = '1'; }
@@ -683,13 +689,21 @@ LB?.keep(mount === root ? box : mount, { versionOf: { abs: notePath }, version: 
 } });
 if (LB?.container?.__lbView) LB.container.__lbView.box = box;
 // 1202：把当前打开的批注块 notes.json 登记进插件状态轮询，关闭 / 卸载时由 LB.onUnload 自动注销
-LB?.onDataChanged?.(notePath, async () => {
-  const v = LB.container?.__lbView;
-  if (!v || typeof v.update !== 'function') return;
-  const cur = await LB.data.version({ abs: notePath });
-  if (cur && cur === v.version) return;
-  await v.update(cur);
-  if (cur) v.version = cur;
+// 仅在外部写盘且本端没有正在提交/写盘时才原地刷新，避免与本端 persist 竞态冲掉刚提交的新条
+let extReloadTimer = null;
+LB?.onUnload?.(() => clearTimeout(extReloadTimer));
+LB?.onDataChanged?.(notePath, () => {
+  if (persisting > 0) return;
+  clearTimeout(extReloadTimer);
+  extReloadTimer = setTimeout(async () => {
+    if (persisting > 0) return;
+    const v = LB.container?.__lbView;
+    if (!v || typeof v.update !== 'function') return;
+    const cur = await LB.data.version({ abs: notePath });
+    if (persisting > 0 || (cur && cur === v.version)) return;
+    await v.update(cur);
+    if (cur) v.version = cur;
+  }, 80);
 }, { watch: true });
 LB?.t('total');
 

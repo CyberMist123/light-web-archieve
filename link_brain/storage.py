@@ -145,9 +145,12 @@ def attachments_dir(source: str, source_id: str, *, fulltext: bool = False, vaul
 
 
 def attachments_dir_of(object_dir: Path, *, fulltext: bool = False) -> Path:
-    """按对象目录（`<归档根>/<source>/<id>`）取附件目录：调用方手里只有 object_dir 时用。"""
+    """按对象目录（`<归档根>/<source>/<id>`）取附件目录：调用方手里只有 object_dir 时用。
+    隐藏布局（`._archive/<source>/<id>`）走库根 `_attachments/`；可见布局或独立对象目录保留在对象目录内。"""
     o = Path(object_dir)
-    return attachments_dir(o.parent.name, o.name, fulltext=fulltext, vault=o.parent.parent.parent)
+    if o.parent.parent.name == layout.DIRNAMES[layout.HIDDEN][0]:
+        return attachments_dir(o.parent.name, o.name, fulltext=fulltext, vault=o.parent.parent.parent)
+    return (o / "derived" / "attachments") if fulltext else (o / "attachments")
 
 
 def attachments_rel(source: str, source_id: str, *, fulltext: bool = False, vault: Path | None = None) -> str:

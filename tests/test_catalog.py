@@ -137,9 +137,9 @@ def test_build_publishes_fonts_once(tmp_path, monkeypatch):
     assert (fonts / "Cinzel-latin-variable.woff2").read_bytes() == src.read_bytes()
     # 第二次重建：内容一样 → 一个都不写
     assert catalog.publish_fonts(tmp_path) == []
-    # 页面脚本里用资源路径拼字体（不连 Google Fonts）
+    # 页面脚本里用归档根函数拼资源路径（不连 Google Fonts，也不写死 _archive 目录名）
     page_js = (tmp_path / "_archive" / "catalog-page.js").read_text(encoding="utf-8")
-    assert "_archive/fonts/Cinzel-latin-variable.woff2" in page_js
+    assert "fonts/Cinzel-latin-variable.woff2" in page_js and "LB.arcPath(" in page_js
     assert "fonts.googleapis" not in page_js
 
 

@@ -6,7 +6,7 @@ const reads = [], updates = [];
 const index = {items: {a: {search_fields: {body: '正文里才有：番茄炒蛋先炒蛋'}, pinyin: 'jia chang cai'}, b: {search_fields: {body: '别的'}, pinyin: ''}}};
 const app = {vault: {adapter: {read: async p => { reads.push(p); return JSON.stringify(index); }}}};
 const provider = {};
-const LB = {root: '', provider: () => provider, path: rel => rel, t() {},
+const LB = {root: '', provider: () => provider, path: rel => rel, arc: sub => '_archive/' + sub, t() {},
   data: {versionSync: () => '1:10', version: async () => '1:10'},
   container: {__lbView: {version: 'v1', update: async v => { updates.push(v); }}}};
 const ctx = {app, LB, console, setTimeout, requestIdleCallback: f => setTimeout(f, 0)};

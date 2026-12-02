@@ -118,6 +118,7 @@ module.exports = function hiddenMedia(obsidian, plugin, deps = {}) {
   let observer = null;
   let scheduled = false;
   let attached = false;
+  let postProcRegistered = false;
   let detached = false;
 
   const adapter = () => plugin?.app?.vault?.adapter;
@@ -162,6 +163,14 @@ module.exports = function hiddenMedia(obsidian, plugin, deps = {}) {
     const D = deps.document || (typeof document !== 'undefined' ? document : null);
     const MO = deps.MutationObserver || (typeof MutationObserver !== 'undefined' ? MutationObserver : null);
     if (isHidden()) {
+      // 1. 阅读视图 Markdown 后处理器：仅隐藏布局下注册，确保可见布局零额外注册、零开销
+      if (!postProcRegistered && typeof plugin.registerMarkdownPostProcessor === 'function') {
+        postProcRegistered = true;
+        plugin.registerMarkdownPostProcessor((el, ctx) => {
+          if (isHidden()) rewriteContainer(el, (ctx && ctx.sourcePath) || '', adapter());
+        }, -100);
+      }
+      // 2. 实时预览（CM6 原生 HTML 块）MutationObserver：仅隐藏布局挂载
       if (!observer && D && D.body && MO) {
         observer = new MO(mutations => {
           if (hasMediaCandidate(mutations)) scheduleSweep();
@@ -183,13 +192,6 @@ module.exports = function hiddenMedia(obsidian, plugin, deps = {}) {
       if (attached) return false;
       attached = true;
       detached = false;
-      // 1. 阅读视图 Markdown 后处理器（两种布局都注册，但可见布局下 needsHiddenResourceUrl 直接 false，近零开销）
-      if (typeof plugin.registerMarkdownPostProcessor === 'function') {
-        plugin.registerMarkdownPostProcessor((el, ctx) => {
-          rewriteContainer(el, (ctx && ctx.sourcePath) || '', adapter());
-        }, -100);
-      }
-      // 2. 实时预览（CM6 原生 HTML 块）及切页补扫：仅隐藏布局下挂 MutationObserver，确保可见布局零回归
       const ws = plugin?.app?.workspace;
       if (ws && typeof ws.on === 'function' && typeof plugin.registerEvent === 'function') {
         for (const ev of ['active-leaf-change', 'layout-change', 'file-open']) {
