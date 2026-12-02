@@ -4644,6 +4644,16 @@ var require_note_tools = __commonJS({
           const row = content.querySelector("p") || content;
           row.classList.add("lb-topbar-row");
           for (const n of [...row.childNodes]) if (n.nodeType === 3 && /^[\s·•]*$/.test(n.textContent || "")) n.remove();
+          const noteTitle = String(ctx && ctx.frontmatter && ctx.frontmatter.title || "").trim() || (sp ? sp.split("/").pop().replace(/\.md$/i, "") : "");
+          const noteItemId = String(ctx && ctx.frontmatter && ctx.frontmatter.link_brain && ctx.frontmatter.link_brain.item_id || "");
+          for (const ag of [...row.querySelectorAll("a.lb-agent-link, a.internal-link")]) {
+            const href = ag.getAttribute("data-lb-agent") || ag.getAttribute("data-href") || ag.getAttribute("href") || "";
+            if (!/\/derived\/agent\.md(?:$|[#|?])/i.test(href.replace(/\\/g, "/"))) continue;
+            ag.setAttribute("role", "link");
+            if (!ag.hasAttribute("tabindex")) ag.setAttribute("tabindex", "0");
+            if (noteTitle) ag.setAttribute("data-lb-title", noteTitle);
+            if (noteItemId) ag.setAttribute("data-lb-item", noteItemId);
+          }
           if (row.querySelector(".lb-topbar-back")) continue;
           const D = row.ownerDocument || doc();
           const a = D.createElement("a");
@@ -13449,6 +13459,480 @@ var require_data_watcher = __commonJS({
   }
 });
 
+// obsidian-plugins/link-brain-actions/agent-view.js
+var require_agent_view = __commonJS({
+  "obsidian-plugins/link-brain-actions/agent-view.js"(exports2, module2) {
+    "use strict";
+    var archiveLayout = require_archive_layout();
+    var hiddenMedia = require_hidden_media();
+    var VIEW_TYPE = "link-brain-agent-view";
+    var AGENT_SUFFIX_RE = /\/derived\/agent\.md$/i;
+    function stripLinkDecor(raw) {
+      let s = String(raw || "").trim();
+      if (!s) return "";
+      if (s.startsWith("[[") && s.endsWith("]]")) s = s.slice(2, -2).trim();
+      const pipe = s.indexOf("|");
+      if (pipe >= 0) s = s.slice(0, pipe).trim();
+      const hash = s.indexOf("#");
+      if (hash >= 0) s = s.slice(0, hash).trim();
+      const q = s.indexOf("?");
+      if (q >= 0) s = s.slice(0, q).trim();
+      try {
+        s = decodeURIComponent(s);
+      } catch {
+      }
+      return s.replace(/\\/g, "/").replace(/^\/+/, "");
+    }
+    function isAgentPath(raw) {
+      const clean = stripLinkDecor(raw);
+      return !!clean && AGENT_SUFFIX_RE.test(clean);
+    }
+    function resolveAgentPath(plugin, rawPath, { raw = false } = {}) {
+      let clean = stripLinkDecor(rawPath);
+      if (!clean || !AGENT_SUFFIX_RE.test(clean)) return null;
+      const extracted = archiveLayout.extractArchiveRel(clean);
+      if (extracted) {
+        clean = extracted.rel;
+      } else {
+        const segs = clean.split("/");
+        if (segs.some((s) => !s || s === "." || s === "..")) return null;
+      }
+      const root = String(plugin?.lbRoot || "").replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+      let rel = clean;
+      if (root && rel.startsWith(root + "/")) rel = rel.slice(root.length + 1);
+      const rebased = typeof plugin?.rebaseArchivePath === "function" ? plugin.rebaseArchivePath(rel) : archiveLayout.rebaseArchivePath(rel, plugin?.archiveDir, plugin?.trashDir);
+      if (!AGENT_SUFFIX_RE.test(rebased)) return null;
+      const info = archiveLayout.extractArchiveRel(rebased);
+      if (!info || !info.source || !info.sourceId) return null;
+      if (raw && root && clean.startsWith(root + "/")) return root + "/" + rebased;
+      return root ? root + "/" + rebased : rebased;
+    }
+    function extractTitleFromMarkdown(md, fallback = "", relPath = "") {
+      const given = String(fallback || "").trim();
+      if (given) return given;
+      const text = String(md || "");
+      const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
+      if (fm) {
+        const m = /^title\s*:\s*(.+)$/m.exec(fm[1]);
+        if (m) {
+          const t = m[1].trim().replace(/^["']|["']$/g, "").trim();
+          if (t) return t;
+        }
+      }
+      const h1 = /^#\s+(.+)$/m.exec(text);
+      if (h1 && h1[1].trim()) return h1[1].trim();
+      const info = archiveLayout.extractArchiveRel(relPath);
+      return info && info.sourceId || "";
+    }
+    function noteTitleFromDom(el, plugin) {
+      try {
+        const direct = el?.getAttribute?.("data-lb-title");
+        if (direct && direct.trim()) return direct.trim();
+        const leafEl = el?.closest?.(".workspace-leaf-content") || el?.closest?.(".view-content");
+        const h = leafEl?.querySelector?.(".lb-note-title");
+        if (h && h.textContent && h.textContent.trim()) return h.textContent.trim();
+        const af = plugin?.app?.workspace?.getActiveFile?.();
+        if (af) {
+          const fm = plugin?.app?.metadataCache?.getFileCache?.(af)?.frontmatter;
+          if (fm && typeof fm.title === "string" && fm.title.trim()) return fm.title.trim();
+          if (af.basename) return af.basename;
+        }
+      } catch {
+      }
+      return "";
+    }
+    module2.exports = function createAgentView(obsidian2, plugin, deps = {}) {
+      const BaseItemView = obsidian2 && obsidian2.ItemView || class FakeItemView {
+        constructor(leaf) {
+          this.leaf = leaf;
+          this.contentEl = null;
+        }
+      };
+      const app = () => plugin.app;
+      class AgentView extends BaseItemView {
+        constructor(leaf) {
+          super(leaf);
+          this.st = { path: "", title: "", itemId: "" };
+          this._renderDispose = null;
+          this._renderSeq = 0;
+          this._rootEl = null;
+        }
+        getViewType() {
+          return VIEW_TYPE;
+        }
+        getDisplayText() {
+          return this.st.title ? `${this.st.title} · 机读版` : "机读版";
+        }
+        getIcon() {
+          return "file-text";
+        }
+        getState() {
+          return { path: this.st.path || "", title: this.st.title || "", itemId: this.st.itemId || "" };
+        }
+        async setState(state, result) {
+          const s = state && typeof state === "object" ? state : {};
+          this.st = {
+            path: String(s.path || ""),
+            title: String(s.title || ""),
+            itemId: String(s.itemId || "")
+          };
+          try {
+            this.leaf?.updateHeader?.();
+          } catch {
+          }
+          await this.render();
+          return super.setState ? super.setState(state, result) : void 0;
+        }
+        _disposeRender() {
+          if (this._renderDispose) {
+            try {
+              this._renderDispose();
+            } catch {
+            }
+            this._renderDispose = null;
+          }
+        }
+        _ensureRoot() {
+          if (this._rootEl && this._rootEl.parentNode === this.contentEl) return this._rootEl;
+          if (!this.contentEl) return null;
+          this.contentEl.empty?.();
+          if (!this.contentEl.empty) this.contentEl.textContent = "";
+          if (this.contentEl.style) this.contentEl.style.userSelect = "text";
+          const D = this.contentEl.ownerDocument || (typeof document !== "undefined" ? document : null);
+          const box = typeof this.contentEl.createDiv === "function" ? this.contentEl.createDiv({ cls: "markdown-preview-view markdown-rendered lb-agent-view" }) : D ? D.createElement("div") : null;
+          if (box && box.parentNode !== this.contentEl) {
+            box.className = "markdown-preview-view markdown-rendered lb-agent-view";
+            this.contentEl.appendChild(box);
+          }
+          if (box && box.style) box.style.userSelect = "text";
+          this._rootEl = box;
+          return box;
+        }
+        async onOpen() {
+          this._ensureRoot();
+          if (this.st.path) await this.render();
+        }
+        async onClose() {
+          this._renderSeq++;
+          this._disposeRender();
+          this._rootEl = null;
+        }
+        _paintEmpty(box, msg, pathText = "") {
+          const D = box.ownerDocument || (typeof document !== "undefined" ? document : null);
+          if (!D) return;
+          const card = D.createElement("div");
+          card.className = "lb-agent-empty";
+          const p = D.createElement("p");
+          p.textContent = msg;
+          card.appendChild(p);
+          if (pathText) {
+            const sub = D.createElement("div");
+            sub.className = "lb-agent-path";
+            sub.textContent = pathText;
+            card.appendChild(sub);
+          }
+          box.appendChild(card);
+        }
+        async render() {
+          const seq = ++this._renderSeq;
+          this._disposeRender();
+          const box = this._ensureRoot();
+          if (!box) return false;
+          box.empty?.();
+          if (!box.empty) box.textContent = "";
+          if (plugin._readyPromise) {
+            try {
+              await plugin._readyPromise;
+            } catch {
+            }
+          }
+          if (seq !== this._renderSeq) return false;
+          const fullPath = resolveAgentPath(plugin, this.st.path);
+          if (!fullPath) {
+            this._paintEmpty(box, "找不到有效的机读版路径（只支持打开归档对象里的 derived/agent.md）。", this.st.path);
+            return false;
+          }
+          this.st.path = fullPath;
+          const adapter = app()?.vault?.adapter;
+          if (!adapter || typeof adapter.read !== "function") {
+            this._paintEmpty(box, "当前环境暂时读不到归档文件。", fullPath);
+            return false;
+          }
+          let exists = true;
+          if (typeof adapter.exists === "function") {
+            try {
+              exists = await adapter.exists(fullPath);
+            } catch {
+              exists = false;
+            }
+          }
+          if (seq !== this._renderSeq) return false;
+          if (!exists) {
+            this._paintEmpty(box, "找不到这份机读版文件（可能尚未生成、已被删除，或归档尚未重建）。", fullPath);
+            return false;
+          }
+          let md = "";
+          try {
+            md = String(await adapter.read(fullPath) || "");
+          } catch (e) {
+            if (seq !== this._renderSeq) return false;
+            this._paintEmpty(box, "机读版读取失败：" + (e && e.message || e), fullPath);
+            return false;
+          }
+          if (seq !== this._renderSeq) return false;
+          const resolvedTitle = extractTitleFromMarkdown(md, this.st.title, fullPath);
+          if (resolvedTitle && resolvedTitle !== this.st.title) {
+            this.st.title = resolvedTitle;
+            try {
+              this.leaf?.updateHeader?.();
+            } catch {
+            }
+          }
+          const D = box.ownerDocument || (typeof document !== "undefined" ? document : null);
+          if (D) {
+            const head = D.createElement("div");
+            head.className = "lb-agent-head";
+            const badge = D.createElement("span");
+            badge.className = "lb-agent-badge";
+            badge.textContent = "只读 · 机读版";
+            const pathEl = D.createElement("span");
+            pathEl.className = "lb-agent-path";
+            pathEl.textContent = fullPath;
+            head.appendChild(badge);
+            head.appendChild(pathEl);
+            box.appendChild(head);
+          }
+          const body = D ? D.createElement("div") : box;
+          if (body !== box) {
+            body.className = "lb-agent-body markdown-preview-sizer";
+            body.setAttribute("data-lb-readonly", "true");
+            box.appendChild(body);
+          }
+          try {
+            if (typeof plugin.renderMarkdownScoped === "function") {
+              const handle = await plugin.renderMarkdownScoped(md, body, fullPath);
+              if (seq !== this._renderSeq) {
+                handle?.dispose?.();
+                return false;
+              }
+              this._renderDispose = handle?.dispose || null;
+            } else if (obsidian2?.MarkdownRenderer?.render) {
+              const Comp = obsidian2.Component;
+              const comp = typeof Comp === "function" ? new Comp() : null;
+              try {
+                comp?.load?.();
+              } catch {
+              }
+              await obsidian2.MarkdownRenderer.render(app(), md, body, fullPath, comp || this);
+              if (seq !== this._renderSeq) {
+                try {
+                  comp?.unload?.();
+                } catch {
+                }
+                return false;
+              }
+              this._renderDispose = comp ? () => {
+                try {
+                  comp.unload();
+                } catch {
+                }
+              } : null;
+            } else {
+              body.textContent = md;
+            }
+          } catch (e) {
+            if (seq !== this._renderSeq) return false;
+            this._paintEmpty(box, "机读版渲染失败：" + (e && e.message || e), fullPath);
+            return false;
+          }
+          try {
+            hiddenMedia.rewriteContainer(body, fullPath, adapter);
+          } catch {
+          }
+          if (typeof body.addEventListener === "function") {
+            body.addEventListener("click", (e) => {
+              const a = e?.target?.closest?.("a.internal-link, a.lb-agent-link");
+              if (!a) return;
+              const href = a.getAttribute("data-lb-agent") || a.getAttribute("data-href") || a.getAttribute("href") || "";
+              if (!href) return;
+              if (isAgentPath(href)) {
+                e.preventDefault();
+                e.stopPropagation();
+                openAgentView(href, { newTab: true }).catch(() => {
+                });
+                return;
+              }
+              const clean = stripLinkDecor(href);
+              if (archiveLayout.isArchiveRel(clean)) {
+                e.preventDefault();
+                e.stopPropagation();
+                plugin.notify?.("这是归档内部路径，不在编辑器里直接打开", { kind: "warn" });
+                return;
+              }
+              if (a.classList?.contains("internal-link")) {
+                e.preventDefault();
+                e.stopPropagation();
+                if (typeof plugin.openVaultNote === "function") plugin.openVaultNote(clean, !!(e.ctrlKey || e.metaKey)).catch(() => {
+                });
+                else app()?.workspace?.openLinkText?.(clean, fullPath, !!(e.ctrlKey || e.metaKey));
+              }
+            });
+          }
+          return true;
+        }
+      }
+      async function openAgentView(rawPath, { title = "", itemId = "", newTab = true, forceNew = false } = {}) {
+        if (plugin._readyPromise) {
+          try {
+            await plugin._readyPromise;
+          } catch {
+          }
+        }
+        const fullPath = resolveAgentPath(plugin, rawPath);
+        if (!fullPath) {
+          plugin.notify?.("找不到有效的机读版路径", { kind: "warn" });
+          return null;
+        }
+        const ws = app()?.workspace;
+        if (!ws) return null;
+        if (!forceNew && typeof ws.getLeavesOfType === "function") {
+          const existing = (ws.getLeavesOfType(VIEW_TYPE) || []).find((l) => {
+            const st = l?.view?.getState?.() || l?.getViewState?.()?.state;
+            return st && resolveAgentPath(plugin, st.path) === fullPath;
+          });
+          if (existing) {
+            if (title && existing.view?.st && !existing.view.st.title) {
+              existing.view.st.title = String(title);
+              try {
+                existing.updateHeader?.();
+              } catch {
+              }
+            }
+            try {
+              ws.revealLeaf?.(existing);
+            } catch {
+            }
+            return existing;
+          }
+        }
+        const leaf = typeof ws.getLeaf === "function" ? ws.getLeaf(newTab ? "tab" : false) : null;
+        if (!leaf || typeof leaf.setViewState !== "function") return null;
+        await leaf.setViewState({
+          type: VIEW_TYPE,
+          active: true,
+          state: { path: fullPath, title: String(title || ""), itemId: String(itemId || "") }
+        });
+        try {
+          ws.revealLeaf?.(leaf);
+        } catch {
+        }
+        return leaf;
+      }
+      let unpatchOpenLink = null;
+      let detached = false;
+      function patchOpenLinkText() {
+        const ws = app()?.workspace;
+        if (!ws || typeof ws.openLinkText !== "function") return () => {
+        };
+        const orig = ws.openLinkText;
+        let live = true;
+        const wrapped = function(linktext, sourcePath, newLeaf, openViewState, ...rest) {
+          if (live) {
+            const clean = stripLinkDecor(linktext);
+            if (isAgentPath(clean)) {
+              const title = noteTitleFromDom(null, plugin);
+              return openAgentView(clean, { title, newTab: true });
+            }
+            const extracted = archiveLayout.extractArchiveRel(clean);
+            if (extracted && extracted.hidden || clean.split("/").some((s) => s === archiveLayout.DIRNAMES.hidden.archive || s === archiveLayout.DIRNAMES.hidden.trash)) {
+              plugin.notify?.("隐藏归档文件请通过专用视图查看，不能直接用编辑标签打开", { kind: "warn" });
+              return Promise.resolve();
+            }
+          }
+          return orig.call(this, linktext, sourcePath, newLeaf, openViewState, ...rest);
+        };
+        wrapped.lbOriginal = orig;
+        ws.openLinkText = wrapped;
+        return () => {
+          live = false;
+          if (ws.openLinkText === wrapped) ws.openLinkText = orig;
+        };
+      }
+      function handleDocActivate(e) {
+        if (detached) return;
+        const target = e && e.target;
+        const a = target && typeof target.closest === "function" ? target.closest("a.lb-agent-link, a.internal-link") : null;
+        if (!a) return;
+        if (a.closest && a.closest(".lb-agent-view")) return;
+        const href = a.getAttribute("data-lb-agent") || a.getAttribute("data-href") || a.getAttribute("href") || "";
+        if (!isAgentPath(href)) return;
+        if (e.type === "keydown" && e.key !== "Enter" && e.key !== " ") return;
+        try {
+          e.preventDefault();
+          e.stopPropagation();
+          e.stopImmediatePropagation?.();
+        } catch {
+        }
+        const title = noteTitleFromDom(a, plugin);
+        const itemId = a.getAttribute("data-lb-item") || "";
+        openAgentView(href, { title, itemId, newTab: true, forceNew: !!e.shiftKey }).catch((err) => {
+          console.error("[lb] 机读版打不开", err);
+          plugin.notify?.("机读版打不开：" + (err && err.message || err), { kind: "error" });
+        });
+      }
+      return {
+        VIEW_TYPE,
+        AgentView,
+        openAgentView,
+        isAgentPath,
+        resolveAgentPath,
+        extractTitleFromMarkdown,
+        attach() {
+          detached = false;
+          if (typeof plugin.registerView === "function" && typeof obsidian2?.ItemView === "function") {
+            plugin.registerView(VIEW_TYPE, (leaf) => new AgentView(leaf));
+          }
+          unpatchOpenLink = patchOpenLinkText();
+          const D = deps.document || (typeof document !== "undefined" ? document : null);
+          if (D && typeof D.addEventListener === "function") {
+            D.addEventListener("click", handleDocActivate, true);
+            D.addEventListener("keydown", handleDocActivate, true);
+            const removeDoc = () => {
+              D.removeEventListener("click", handleDocActivate, true);
+              D.removeEventListener("keydown", handleDocActivate, true);
+            };
+            if (typeof plugin.register === "function") plugin.register(removeDoc);
+            this._removeDoc = removeDoc;
+          }
+          return true;
+        },
+        detach() {
+          detached = true;
+          if (unpatchOpenLink) {
+            try {
+              unpatchOpenLink();
+            } catch {
+            }
+            unpatchOpenLink = null;
+          }
+          if (this._removeDoc) {
+            try {
+              this._removeDoc();
+            } catch {
+            }
+            this._removeDoc = null;
+          }
+        }
+      };
+    };
+    module2.exports.VIEW_TYPE = VIEW_TYPE;
+    module2.exports.isAgentPath = isAgentPath;
+    module2.exports.resolveAgentPath = resolveAgentPath;
+    module2.exports.extractTitleFromMarkdown = extractTitleFromMarkdown;
+    module2.exports.stripLinkDecor = stripLinkDecor;
+  }
+});
+
 // obsidian-plugins/link-brain-actions/main.src.js
 var obsidian = require("obsidian");
 var { Plugin, Notice: Notice2, TFile, Modal, PluginSettingTab, Setting, requestUrl } = obsidian;
@@ -13510,7 +13994,8 @@ var LB_MODULES = {
   reportUI: () => require_report_ui(),
   archiveLayout: () => require_archive_layout(),
   hiddenMedia: () => require_hidden_media(),
-  dataWatcher: () => require_data_watcher()
+  dataWatcher: () => require_data_watcher(),
+  agentView: () => require_agent_view()
 };
 function pageHostFactory() {
   return LB_MODULES.pageHost();
@@ -14465,6 +14950,12 @@ var LinkBrainActions = class extends Plugin {
     } catch (e) {
       console.error("[lb] page-host.js 没加载上（目录页等显示不了）", e);
     }
+    try {
+      this.agentView = LB_MODULES.agentView()(obsidian, this);
+      this.agentView.attach();
+    } catch (e) {
+      console.error("[lb] agent-view.js 没挂上", e);
+    }
     this.taskStatusEl.onclick = () => this.openSyncLog();
     const refreshTask = async () => {
       const { raw, sum, fill } = await this.readSyncFiles();
@@ -15204,7 +15695,20 @@ var LinkBrainActions = class extends Plugin {
     }
     return null;
   }
+  openAgentView(rel, opts = {}) {
+    if (!this.agentView) {
+      try {
+        this.agentView = LB_MODULES.agentView()(obsidian, this);
+      } catch {
+        return Promise.resolve(null);
+      }
+    }
+    return this.agentView.openAgentView(rel, opts);
+  }
   async openVaultNote(rel, newTab = false) {
+    if (LB_MODULES.agentView().isAgentPath(rel)) {
+      return !!await this.openAgentView(rel, { newTab: true });
+    }
     const f = await this.resolveVaultFile(rel);
     if (f) {
       const leaf = this.app?.workspace?.getLeaf?.(newTab);
@@ -15215,6 +15719,9 @@ var LinkBrainActions = class extends Plugin {
     }
     const ad = this.app?.vault?.adapter;
     const full = String(this.lbPath(rel) || "").replace(/\\/g, "/").replace(/^\/+/, "");
+    if (this.archiveLayoutMod().isArchiveRel(rel) || this.archiveLayoutMod().isArchiveRel(full)) {
+      throw new Error("归档内部文件不能直接用编辑标签打开：" + rel);
+    }
     if (typeof ad?.reconcileInternalFile === "function" && typeof ad?.exists === "function") {
       if (!await ad.exists(full)) throw new Error("找不到本地笔记文件：" + rel);
       throw new Error("这篇笔记刚写盘，Obsidian 索引还没刷出来，请稍等再点一次");
@@ -16830,7 +17337,7 @@ var LinkBrainActions = class extends Plugin {
     clearTimeout(this.fillTimer);
     clearTimeout(this.freshTimer);
     this.catalogCache = null;
-    for (const k of ["noteActions", "noteTools", "imageActions", "playerUI", "indexUI", "pageHost", "hiddenMedia", "dataWatcher"]) {
+    for (const k of ["noteActions", "noteTools", "imageActions", "playerUI", "indexUI", "pageHost", "hiddenMedia", "dataWatcher", "agentView"]) {
       try {
         this[k]?.detach?.();
       } catch (e) {
@@ -17009,7 +17516,8 @@ var LinkBrainActions = class extends Plugin {
       menu.showAtMouseEvent(evt);
       return;
     }
-    const obj = path.dirname(path.dirname(path.join(this.app.vault.adapter.getBasePath(), this.lbPath(item.agent_md))));
+    const agentRel = this.rebaseArchivePath(item.agent_md);
+    const obj = path.dirname(path.dirname(path.join(this.app.vault.adapter.getBasePath(), this.lbPath(agentRel))));
     const fs2 = require("fs");
     const meta = JSON.parse(fs2.readFileSync(path.join(obj, "meta.json"), "utf8"));
     const raw = path.join(obj, "raw", "v" + String(meta.current_version).padStart(4, "0"));
@@ -17057,6 +17565,10 @@ var LinkBrainActions = class extends Plugin {
     if (owner) owner.lbArchiveReader = null;
   }
   async openArchiveSource(note, host, compare = false, evidence = []) {
+    if (LB_MODULES.agentView().isAgentPath(note)) {
+      await this.openAgentView(note, { newTab: true });
+      return;
+    }
     const ws = this.app.workspace;
     const found = this.archiveLeaves(host);
     const owner = found.owner;

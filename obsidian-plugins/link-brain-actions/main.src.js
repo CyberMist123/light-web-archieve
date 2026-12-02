@@ -49,6 +49,7 @@ const LB_MODULES = {
   archiveLayout: () => require("./archive-layout.js"),
   hiddenMedia: () => require("./hidden-media.js"),
   dataWatcher: () => require("./data-watcher.js"),
+  agentView: () => require("./agent-view.js"),
 };
 function pageHostFactory() { return LB_MODULES.pageHost(); }
 // note.css 的文本：构建时 esbuild 用 text loader 打进 main.js；直接跑 main.src.js（node 单测）时 require 不了 .css，退回读同目录文件
@@ -903,6 +904,11 @@ class LinkBrainActions extends Plugin {
     try {
       this.pageHost = pageHostFactory()(obsidian, this);
     } catch (e) { console.error('[lb] page-host.js 没加载上（目录页等显示不了）', e); }
+    // 1202：同步注册机读版自定义视图，确保重启 Obsidian 恢复工作区标签页时不丢视图类型
+    try {
+      this.agentView = LB_MODULES.agentView()(obsidian, this);
+      this.agentView.attach();
+    } catch (e) { console.error('[lb] agent-view.js 没挂上', e); }
     this.taskStatusEl.onclick = () => this.openSyncLog();
     const refreshTask = async () => {
       const { raw, sum, fill } = await this.readSyncFiles();
@@ -1428,7 +1434,16 @@ class LinkBrainActions extends Plugin {
     }
     return null;
   }
+  openAgentView(rel, opts = {}) {
+    if (!this.agentView) {
+      try { this.agentView = LB_MODULES.agentView()(obsidian, this); } catch { return Promise.resolve(null); }
+    }
+    return this.agentView.openAgentView(rel, opts);
+  }
   async openVaultNote(rel, newTab = false) {
+    if (LB_MODULES.agentView().isAgentPath(rel)) {
+      return !!(await this.openAgentView(rel, { newTab: true }));
+    }
     const f = await this.resolveVaultFile(rel);
     if (f) {
       const leaf = this.app?.workspace?.getLeaf?.(newTab);
@@ -1436,6 +1451,9 @@ class LinkBrainActions extends Plugin {
     }
     const ad = this.app?.vault?.adapter;
     const full = String(this.lbPath(rel) || '').replace(/\\/g, '/').replace(/^\/+/, '');
+    if (this.archiveLayoutMod().isArchiveRel(rel) || this.archiveLayoutMod().isArchiveRel(full)) {
+      throw new Error('归档内部文件不能直接用编辑标签打开：' + rel);
+    }
     if (typeof ad?.reconcileInternalFile === 'function' && typeof ad?.exists === 'function') {
       if (!(await ad.exists(full))) throw new Error('找不到本地笔记文件：' + rel);
       throw new Error('这篇笔记刚写盘，Obsidian 索引还没刷出来，请稍等再点一次');
@@ -2516,7 +2534,7 @@ class LinkBrainActions extends Plugin {
     this.onloadMs = Date.now() - started;
   }
   onunload(){for(const t of this.layoutRecheckTimers||[])clearTimeout(t);this.layoutRecheckTimers=null;if(this.mobileMode){this.unloading=true;try{this.pageHost?.detach?.();}catch{}try{this.mobileStyleEl?.remove();}catch{}return;}this.unloading=true;if(this.syncTick)clearInterval(this.syncTick);clearTimeout(this.capsTimer);clearTimeout(this.onboardTimer);clearTimeout(this.fillTimer);clearTimeout(this.freshTimer);this.catalogCache=null;
-    for(const k of ['noteActions','noteTools','imageActions','playerUI','indexUI','pageHost','hiddenMedia','dataWatcher']){try{this[k]?.detach?.();}catch(e){console.error('[lb] '+k+' 卸载出错',e);}}   // 批次 D 地基：四个挂载点 + 10-10 索引树 + 1202 隐藏媒体与轮询器
+    for(const k of ['noteActions','noteTools','imageActions','playerUI','indexUI','pageHost','hiddenMedia','dataWatcher','agentView']){try{this[k]?.detach?.();}catch(e){console.error('[lb] '+k+' 卸载出错',e);}}   // 批次 D 地基：四个挂载点 + 10-10 索引树 + 1202 隐藏媒体与轮询器 / 机读版视图
     // 1102：互斥长任务（一键装好 / 同步）的子进程**不杀**——它自己把进度落盘（setup-run.json、同步记录），
     // stdout 断了会切到 ~/.link-brain/logs 接着写；重开 Obsidian 时设置页按 setup-run.json 续画。只说一句。
     if(this.runningChild){try{new Notice('安装在后台继续（进度在设置页和 ' + this.archiveRel('setup-run.json') + '）');}catch{}}
@@ -2639,7 +2657,8 @@ class LinkBrainActions extends Plugin {
       if(files.length===1){await open(files[0]);return;}
       const menu=new obsidian.Menu();for(const f of files)menu.addItem(i=>i.setTitle(f.name||path.basename(f.file)).setIcon('file').onClick(()=>open(f)));menu.showAtMouseEvent(evt);return;
     }
-    const obj=path.dirname(path.dirname(path.join(this.app.vault.adapter.getBasePath(),this.lbPath(item.agent_md))));
+    const agentRel = this.rebaseArchivePath(item.agent_md);
+    const obj=path.dirname(path.dirname(path.join(this.app.vault.adapter.getBasePath(),this.lbPath(agentRel))));
     const fs=require('fs');const meta=JSON.parse(fs.readFileSync(path.join(obj,'meta.json'),'utf8'));
     const raw=path.join(obj,'raw','v'+String(meta.current_version).padStart(4,'0'));
     const manifest=JSON.parse(fs.readFileSync(path.join(raw,'manifest.json'),'utf8'));
@@ -2676,6 +2695,10 @@ class LinkBrainActions extends Plugin {
     if(owner)owner.lbArchiveReader=null;
   }
   async openArchiveSource(note, host, compare=false, evidence=[]) {
+    if (LB_MODULES.agentView().isAgentPath(note)) {
+      await this.openAgentView(note, { newTab: true });
+      return;
+    }
     const ws=this.app.workspace;
     const found=this.archiveLeaves(host);const owner=found.owner;
     let reader=found.reader;

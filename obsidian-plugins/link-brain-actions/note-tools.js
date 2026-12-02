@@ -372,6 +372,18 @@ module.exports = (obsidian, plugin, deps = {}) => {
       const row = content.querySelector('p') || content;
       row.classList.add('lb-topbar-row');
       for (const n of [...row.childNodes]) if (n.nodeType === 3 && /^[\s·•]*$/.test(n.textContent || '')) n.remove();
+      // 1202：顶栏「机读版」链接补齐无障碍属性与笔记标题（两种布局统一交由 agent-view 捕获打开只读视图）
+      const noteTitle = String((ctx && ctx.frontmatter && ctx.frontmatter.title) || '').trim()
+        || (sp ? sp.split('/').pop().replace(/\.md$/i, '') : '');
+      const noteItemId = String((ctx && ctx.frontmatter && ctx.frontmatter.link_brain && ctx.frontmatter.link_brain.item_id) || '');
+      for (const ag of [...row.querySelectorAll('a.lb-agent-link, a.internal-link')]) {
+        const href = ag.getAttribute('data-lb-agent') || ag.getAttribute('data-href') || ag.getAttribute('href') || '';
+        if (!/\/derived\/agent\.md(?:$|[#|?])/i.test(href.replace(/\\/g, '/'))) continue;
+        ag.setAttribute('role', 'link');
+        if (!ag.hasAttribute('tabindex')) ag.setAttribute('tabindex', '0');
+        if (noteTitle) ag.setAttribute('data-lb-title', noteTitle);
+        if (noteItemId) ag.setAttribute('data-lb-item', noteItemId);
+      }
       if (row.querySelector('.lb-topbar-back')) continue;
       const D = row.ownerDocument || doc();
       const a = D.createElement('a');
