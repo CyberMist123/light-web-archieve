@@ -192,6 +192,10 @@ def plan(row: dict[str, Any], now: datetime | None = None) -> dict[str, Any]:
         if not name:
             return _manual("问答接口出错：到设置里点「测试」看文本 AI 能不能用")
         return _run(name, auto=transient)
+    if sub == "ARCHIVE_LAYOUT_CONFLICT":   # 1202：两种布局的归档目录同时在 / 迁移没做完——自愈轮不碰，写清下一步
+        from . import layout
+        return _manual(f"收藏库里 {layout.ARCHIVE_NAMES[0]} 和 {layout.ARCHIVE_NAMES[1]} 同时存在（或归档布局迁移没做完）："
+                       "先跑 python -m link_brain archive-layout --dry-run 看清两边，再按说明续跑或回退")
     if cls == "NEEDS_HUMAN":
         if sub == "STUCK":  # 连着几天自动重试没好：按那一步的动作修（各篇一起）
             inner = plan({**row, "code": "TRANSIENT.RETRY_EXHAUSTED"}, now)

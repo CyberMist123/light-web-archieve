@@ -148,6 +148,8 @@ STATE_REGISTRY: dict[str, dict[str, str]] = {
     "NEEDS_HUMAN.BACKUP_DISK_MISSING": dict(where="top+card", label="备份盘没挂", hover="{reason}", group="needs_you"),
     "NEEDS_HUMAN.STUCK": dict(where="top+card", label="连续几天没修好", hover="{reason}", group="needs_you"),
     "NEEDS_HUMAN.PORT_IN_USE": dict(where="top+card", label="远程阅读端口被占用", hover="{reason}", group="needs_you"),
+    # 1202：库里可见 / 隐藏两种布局的归档目录同时在，或迁移器搬了一半（storage.ensure_writable）；写入一律拒绝
+    "NEEDS_HUMAN.ARCHIVE_LAYOUT_CONFLICT": dict(where="top+card", label="归档目录冲突", hover="{reason}", group="needs_you"),
     "NEEDS_HUMAN.ACCOUNT_BLOCKED": dict(where="top+card", label="账号要处理", hover="读取账号可能掉登录或要安全验证：点目录页顶部的问题入口检查账号", group="needs_you"),
     "NEEDS_HUMAN.SYNC_STUCK": dict(where="top+card", label="同步卡住了", hover="有一次收藏同步占着号好几个小时没有进展：{reason}", group="needs_you"),
     # —— 自动重试 ——

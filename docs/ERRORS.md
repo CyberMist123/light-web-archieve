@@ -228,6 +228,7 @@
 | `NEEDS_HUMAN.STUCK` | 连续几天没修好 | 同一步的临时故障连着 3 个日历日都在 | — | — | 「现在修」= 那一步各篇一起修 |
 | `NEEDS_HUMAN.SYNC_STUCK` | 同步卡住了 | 一次同步占着号几小时没进展 | — | — | 人工：重启 Obsidian / 结束那个进程；下一晚夜跑开头自动消 |
 | `NEEDS_HUMAN.BACKUP_DISK_MISSING` / `PORT_IN_USE` | 备份盘没挂 / 远程阅读端口被占用 | 外接盘没插 / 端口被别的程序占 | — | — | 人工 |
+| `NEEDS_HUMAN.ARCHIVE_LAYOUT_CONFLICT`（config，1202） | 状态栏 / 问题面板「归档目录冲突」：库里 `_archive` 和 `._archive` 同时在，或归档布局迁移搬了一半 | 手工拷过目录、两台机器各自用不同布局写过、迁移器中途被打断 | 写归档的命令一律不跑（退出 5），只读的 doctor / search / archive-layout 照常 | — 自愈轮不碰（manual） | 人工：`python -m link_brain archive-layout --dry-run` 看清两边，再续跑或反向回退；回归 `tests/test_archive_layout.py::test_conflict_refuses_writes` |
 | `TRANSIENT.NIGHT_CAPTCHA`（login，1011） | 夜里弹了验证（不是掉登录）：冷却后自己再看一眼 | 夜跑 / 后台补评论撞了验证码（一阵子就消的那种） | 离线步骤照跑；冷却 45 分钟自查一次（只开本号主页），干净自动恢复接着跑，还在今晚安静停 | — 不开页、不清熔断（等到明晚） | 连着两晚自查都还在 → 升级成 `NEEDS_HUMAN.CAPTCHA_REQUIRED` 推一次；想现在处理就点「打开验证」；见第 18 条 |
 | `TRANSIENT.FAVORITES_SUSPICIOUS` | 收藏只读到一截 | 读取组件 `partial`、读回 0 条、比上次少一半以上 | 这一截的新收藏照抓；退出 3 | — 今晚绝不重读 | 等到下次夜跑（写明几点）；之后才给「现在修」= 重新同步（距上次读 ≥ 30 分钟） |
 | `TRANSIENT.FAVORITES_FAILED` / `TIMEOUT` / `DISCONNECTED` / `BUSY` / `SYNC_FAILED` / `TOO_MANY_FAILURES` / `ACCOUNT_BUSY` / `INTERRUPTED`（sync.favorites） | 读收藏没成功 / 读取服务超时 / 没在运行 / 正忙 / 同步没做完 / 连续失败 / 号被占 / 被打断 | 机器卡、读取服务没起、号被别的任务占 | 夜跑 exit 1 等 25 分钟重试一次 | — 不重读列表 | 「现在修」= 重新同步（距上次读 ≥ 30 分钟，否则写明等到几点） |

@@ -20,7 +20,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import ARCHIVE_DIRNAME, INDEX_DB_NAME, VAULT_DIRNAME, VISIBLE_SUBDIR
+from . import INDEX_DB_NAME, VAULT_DIRNAME, VISIBLE_SUBDIR
+from . import layout
 
 ENV_VAULT = "LINK_BRAIN_VAULT"
 
@@ -77,8 +78,143 @@ def vault_root() -> Path:
     return repo_root() / VAULT_DIRNAME
 
 
-def archive_root() -> Path:
-    return vault_root() / ARCHIVE_DIRNAME
+def archive_root(vault: Path | None = None) -> Path:
+    """归档根（1202）：可见布局 `vault/_archive`，隐藏布局 `vault/._archive`，按库里实际有哪个目录认（layout.kind）。
+    后端所有归档路径都从这里（或下面几个薄包装）出，别再自己拼目录名。"""
+    v = Path(vault) if vault is not None else vault_root()
+    return v / layout.names(v)[0]
+
+
+def trash_root(vault: Path | None = None) -> Path:
+    """回收站根：`_trash` / `._trash`，跟着归档布局走。"""
+    v = Path(vault) if vault is not None else vault_root()
+    return v / layout.names(v)[1]
+
+
+def archive_rel(vault: Path | None = None) -> str:
+    """归档根的库相对写法（`_archive` / `._archive`）：拼进 catalog-data / 笔记 / 回收站记录这类库相对路径用。"""
+    return layout.names(Path(vault) if vault is not None else vault_root())[0]
+
+
+def trash_rel(vault: Path | None = None) -> str:
+    return layout.names(Path(vault) if vault is not None else vault_root())[1]
+
+
+def archive_layout(vault: Path | None = None) -> str:
+    """'visible' / 'hidden' / 'conflict'。"""
+    return layout.kind(Path(vault) if vault is not None else vault_root())
+
+
+def vault_path(rel: str, vault: Path | None = None) -> Path:
+    """库相对路径 → 绝对路径；打头的旧归档 / 回收站目录名换成当前布局（数据库、tombstones、旧 JSON 里存的路径读出来先过它）。"""
+    v = Path(vault) if vault is not None else vault_root()
+    return v / layout.rebase(rel, v)
+
+
+def rel_in_layout(rel: str, vault: Path | None = None) -> str:
+    """同上，只换前缀、返回库相对写法。"""
+    return layout.rebase(rel, Path(vault) if vault is not None else vault_root())
+
+
+MIGRATING_MARKER = ".lwa-archive-layout-migrating.json"   # 迁移器在库根留的运行标记（点号开头，Obsidian 不显示）
+
+
+def ensure_writable(vault: Path | None = None) -> None:
+    """写归档之前的闸（1202）：两种布局的目录同时在 → LayoutConflict；迁移器正在搬 → LayoutConflict 同码。
+    CLI 入口统一调一次（cli.main），迁移器自己设 LINK_BRAIN_LAYOUT_MIGRATOR 跳过标记那一条。"""
+    v = Path(vault) if vault is not None else vault_root()
+    if layout.kind(v) == layout.CONFLICT:
+        raise layout.LayoutConflict(v)
+    if (v / MIGRATING_MARKER).exists() and not os.environ.get("LINK_BRAIN_LAYOUT_MIGRATOR"):
+        err = layout.LayoutConflict(v)
+        err.args = ("归档布局迁移正在进行（或上次中断没收尾）：等它做完，或再跑一次 archive-layout 接着做完",)
+        raise err
+
+
+def attachments_dir(source: str, source_id: str, *, fulltext: bool = False, vault: Path | None = None) -> Path:
+    """附件原件 / 全文 md 放哪（1202）。下载、PDF / Word 转 Markdown、渲染、MCP、问收藏一律经它。
+    - 可见布局（现状，不搬）：原件 `_archive/<source>/<id>/attachments/`，全文 `…/derived/attachments/`；
+    - 隐藏布局：放可见目录，原件 `_attachments/<source>/<id>/`，全文 `_attachments/<source>/<id>/全文/`，
+      笔记里照旧是 Obsidian 双链，PDF 用 Obsidian 自带查看器打开。"""
+    v = Path(vault) if vault is not None else vault_root()
+    if layout.kind(v) == layout.HIDDEN:
+        base = v / layout.ATTACHMENTS_DIRNAME / source / source_id
+        return base / layout.FULLTEXT_DIRNAME if fulltext else base
+    obj = archive_root(v) / source / source_id
+    return obj / "derived" / "attachments" if fulltext else obj / "attachments"
+
+
+def attachments_dir_of(object_dir: Path, *, fulltext: bool = False) -> Path:
+    """按对象目录（`<归档根>/<source>/<id>`）取附件目录：调用方手里只有 object_dir 时用。"""
+    o = Path(object_dir)
+    return attachments_dir(o.parent.name, o.name, fulltext=fulltext, vault=o.parent.parent.parent)
+
+
+def attachments_rel(source: str, source_id: str, *, fulltext: bool = False, vault: Path | None = None) -> str:
+    """附件目录的库相对写法（正斜杠）：渲染双链、MCP 路径用。"""
+    v = Path(vault) if vault is not None else vault_root()
+    return attachments_dir(source, source_id, fulltext=fulltext, vault=v).relative_to(v).as_posix()
+
+
+def _move_children(src: Path, dst: Path) -> int:
+    """src 下的文件逐个挪到 dst（同卷 rename，不重写字节）；目标已有同名文件的跳过（续跑时已挪过）。返回挪了几个。"""
+    if not src.is_dir():
+        return 0
+    n = 0
+    for f in sorted(src.iterdir()):
+        if not f.is_file():
+            continue
+        target = dst / f.name
+        if target.exists():
+            continue
+        dst.mkdir(parents=True, exist_ok=True)
+        os.replace(f, target)
+        n += 1
+    return n
+
+
+def _rmdir_empty_up(d: Path, stop: Path) -> None:
+    """从 d 往上删空目录，到 stop（不含）为止。"""
+    d, stop = Path(d), Path(stop)
+    while d != stop and stop in d.parents:
+        try:
+            d.rmdir()
+        except OSError:
+            return
+        d = d.parent
+
+
+def export_attachments(source: str, source_id: str, dest_obj: Path, *, vault: Path | None = None) -> int:
+    """隐藏布局：把这篇放在 `_attachments/<source>/<id>/` 的附件收回到一个对象目录里的可见布局位置
+    （`attachments/`、`derived/attachments/`）。删进回收站时用：回收站里的对象永远是自带附件的完整一份，
+    跟布局无关。可见布局下附件本来就在对象目录里，什么也不做。幂等。返回挪了几个文件。"""
+    v = Path(vault) if vault is not None else vault_root()
+    if layout.kind(v) != layout.HIDDEN:
+        return 0
+    full = attachments_dir(source, source_id, fulltext=True, vault=v)
+    orig = attachments_dir(source, source_id, vault=v)
+    n = _move_children(full, Path(dest_obj) / "derived" / "attachments")
+    n += _move_children(orig, Path(dest_obj) / "attachments")
+    _rmdir_empty_up(full, v)
+    _rmdir_empty_up(orig, v)
+    return n
+
+
+def import_attachments(source: str, source_id: str, src_obj: Path, *, vault: Path | None = None) -> int:
+    """export_attachments 的反向：隐藏布局下把对象目录里 `attachments/`、`derived/attachments/` 的文件
+    挪到可见的 `_attachments/<source>/<id>/`（从回收站恢复、迁移到隐藏布局时用）。可见布局下不动。幂等。"""
+    v = Path(vault) if vault is not None else vault_root()
+    if layout.kind(v) != layout.HIDDEN:
+        return 0
+    o = Path(src_obj)
+    n = _move_children(o / "attachments", attachments_dir(source, source_id, vault=v))
+    n += _move_children(o / "derived" / "attachments", attachments_dir(source, source_id, fulltext=True, vault=v))
+    for d in (o / "attachments", o / "derived" / "attachments"):
+        try:
+            d.rmdir()
+        except OSError:
+            pass
+    return n
 
 
 def index_db_path() -> Path:
@@ -105,7 +241,7 @@ def visible_root() -> Path:
 
 
 def object_dir(source: str, source_id: str) -> Path:
-    """`vault/_archive/<source>/<source_id>/`"""
+    """`<归档根>/<source>/<source_id>/`（归档根见 archive_root）"""
     return archive_root() / source / source_id
 
 
@@ -162,6 +298,7 @@ def next_version(source: str, source_id: str) -> int:
 def ensure_raw_dir(source: str, source_id: str, version: int) -> Path:
     """创建 raw/vNNNN/assets/ 并返回 raw 版本目录。已存在则拒绝（RAW 不可变）。
     （旧写法：先占号再往里写，崩了留半截。新代码用 stage_version + publish；ingest 的两处在第二波 PR⑤ 换。）"""
+    ensure_writable()
     target = raw_dir(source, source_id, version)
     if target.exists():
         raise FileExistsError(f"RAW 版本已存在，不可覆写: {target}")
@@ -446,6 +583,7 @@ def stage_version(source: str, source_id: str):
     退出 with 时没发布（抓取 / 下载中崩了、判重决定不写、抓的时候被删）→ 暂存目录整个删掉，磁盘上不留版本。
     进来时顺手清掉这篇 6 小时前的过期暂存。暂存目录不占版本号。
     """
+    ensure_writable()
     obj = object_dir(source, source_id)
     sweep_staging(obj)
     (obj / "raw").mkdir(parents=True, exist_ok=True)
@@ -532,7 +670,7 @@ def in_place_fallback_ok(path: Path) -> bool:
         return not (p.suffix.lower() == ".md" and _is_index_file(p))  # 1024 返修：索引.md 不走原地覆写（复审 meta 中2）
     if "derived" in p.parent.parts:
         return True
-    return p.parent.name == ARCHIVE_DIRNAME and p.name in _IN_PLACE_ARCHIVE_FILES
+    return layout.is_archive_head(p.parent.name) and p.name in _IN_PLACE_ARCHIVE_FILES
 
 
 def atomic_write_bytes(path: Path, data: bytes) -> Path:
