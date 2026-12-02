@@ -1221,6 +1221,11 @@ def migrate(
                 log.write("rewrite_db", "ok", tables=summary["db_rows_updated"])
             mark_done("rewrite_db")
 
+            # ── Step 6b: 顺手刷新已存在的页面脚本（避免旧库沿用写死旧目录名的旧编译脚本） ──
+            summary["page_scripts_updated"] = _refresh_existing_page_scripts(target_arc)
+            if summary["page_scripts_updated"]:
+                log.write("refresh_page_scripts", "ok", count=summary["page_scripts_updated"])
+
             # ── Step 7: 清理迁移标记、完成 ──
             _clear_marker(v)
             log.write("finish", "ok", **{k: v_ for k, v_ in summary.items() if k != "cache_hint"})
@@ -1244,6 +1249,31 @@ def migrate(
             os.environ.pop("LINK_BRAIN_LAYOUT_MIGRATOR", None)
         else:
             os.environ["LINK_BRAIN_LAYOUT_MIGRATOR"] = old_env
+
+
+def _refresh_existing_page_scripts(target_arc: Path) -> int:
+    """若目标归档目录里已有生成好的页面脚本，则用当前版本资产就地刷新（不新建原本不存在的脚本，保合成单测往返逐字节一致）。"""
+    if not target_arc.is_dir():
+        return 0
+    from . import catalog
+
+    assets = Path(__file__).parent / "assets"
+    page_lib = catalog._PAGE_LIB
+    bundles = {
+        catalog.CATALOG_SCRIPT_NAME: catalog._CATALOG_SCRIPT,
+        catalog.STARRED_SCRIPT_NAME: catalog._STARRED_SCRIPT,
+        catalog.CHAT_SCRIPT_NAME: catalog._CHAT_SCRIPT,
+        catalog.WIKI_SCRIPT_NAME: catalog._WIKI_SCRIPT,
+        "annotate-view.js": page_lib + "\n" + (assets / "annotate-view.js").read_text(encoding="utf-8"),
+        "trash-page.js": page_lib + "\n" + (assets / "trash-view.js").read_text(encoding="utf-8") + "\n",
+        "bili-pending-page.js": page_lib + "\n" + (assets / "bili-pending-view.js").read_text(encoding="utf-8") + "\n",
+    }
+    updated = 0
+    for name, content in bundles.items():
+        fp = target_arc / name
+        if fp.is_file() and catalog._write_if_changed(fp, content):
+            updated += 1
+    return updated
 
 
 def _checkpoint_sqlite(db_path: Path) -> None:
