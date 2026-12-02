@@ -21,7 +21,7 @@ TEXT_TOTAL = 40000        # 一次取选集所有篇加起来最多带多少字
 
 
 def path(vault: Path | None = None) -> Path:
-    return (vault or storage.vault_root()) / "_archive" / FILE
+    return storage.archive_root(vault) / FILE
 
 
 def load(vault: Path | None = None) -> list[dict[str, Any]]:

@@ -23,8 +23,8 @@ import re
 import time
 from typing import Any
 
-from .. import domain
-from .policy import XHS_ARCHIVE, XHS_VISIBLE, Denied, Policy, MAX_READ_BYTES, _is_reparse
+from .. import domain, layout
+from .policy import XHS_SOURCE, XHS_VISIBLE, Denied, Policy, MAX_READ_BYTES, _is_reparse
 
 READ_DEFAULT = 20000
 READ_MAX = 100000
@@ -42,7 +42,8 @@ INCLUDE_DEFAULT = 4
 INCLUDE_MAX = 8
 INCLUDE_TOTAL_BYTES = 12 * 1024 * 1024  # 一次 read 附图的总字节
 _PIL_FORMATS = {"WEBP": "image/webp", "JPEG": "image/jpeg", "PNG": "image/png", "GIF": "image/gif"}
-_OBJ = re.compile(r"^_archive/xiaohongshu/([A-Za-z0-9_-]{1,64})/")
+# 「<归档根>/(xiaohongshu|bilibili)/<id>/…」：归档根两种布局都认（目录数据可能是迁移前建的），取 (source, id)
+_OBJ = re.compile(r"^(?:" + "|".join(re.escape(n) for n in layout.ARCHIVE_NAMES) + r")/(xiaohongshu|bilibili)/([A-Za-z0-9_-]{1,64})/")
 
 TOOLS = [
     {
@@ -87,7 +88,7 @@ TOOLS = [
         "name": "read_asset",
         "description": ("看收藏里的一张原图（返回图片本身 + 路径 / 尺寸 / 字节数）。agent.md 里的图片文字（OCR / 识图）"
                         "可能有错字，只用来找；搜到以后用 read_asset 看原图核对，以原图为准。path 用 read 结果 images 里给出的原样路径"
-                        "（形如 _archive/xiaohongshu/<id>/raw/v0001/assets/image-001.webp）。一次一张；超过 "
+                        "（形如 <归档目录>/xiaohongshu/<id>/raw/v0001/assets/image-001.webp，照给出的原样写）。一次一张；超过 "
                         f"{IMAGE_MAX_BYTES // 1024 // 1024} MB 或长边超过 {IMAGE_MAX_EDGE} 的图会等比缩到长边 {IMAGE_MAX_EDGE}（JPEG）再给。"),
         "inputSchema": {"type": "object", "properties": {
             "path": {"type": "string", "description": "图片在 vault 内的相对路径，/ 分隔"}},
@@ -172,24 +173,29 @@ def read(policy: Policy, args: dict[str, Any]) -> dict[str, Any]:
 
 # ---------------------------------------------------------------- 图片
 
-def _object_id(policy: Policy, path: str) -> str | None:
-    """这段文本属于哪篇收藏：_archive/xiaohongshu/<id>/… 直接取；可见笔记从目录数据里对。"""
+def _object_ref(policy: Policy, path: str) -> tuple[str, str] | None:
+    """这段文本属于哪篇收藏 → (source, source_id)：<归档根>/(xiaohongshu|bilibili)/<id>/… 直接取；可见笔记从目录数据里对。"""
     if not policy.xhs:
         return None
     m = _OBJ.match(path)
     if m:
-        return m.group(1)
-    if not path.startswith(XHS_VISIBLE + "/"):
+        return m.group(1), m.group(2)
+    if not (path.startswith(XHS_VISIBLE + "/") or path.startswith("Web/Bilibili/")):
         return None
     try:
         from ..ask import load_items
         for it in load_items():
             if it.get("note") == path and isinstance(it.get("agent_md"), str):
                 m = _OBJ.match(it["agent_md"])
-                return m.group(1) if m else None
+                return (m.group(1), m.group(2)) if m else None
     except Exception:  # noqa: BLE001 - 对不上就不给清单
         return None
     return None
+
+
+def _object_id(policy: Policy, path: str) -> str | None:
+    ref = _object_ref(policy, path)
+    return ref[1] if ref else None
 
 
 def _load_json(p) -> Any:
@@ -202,10 +208,11 @@ def _load_json(p) -> Any:
 def image_list(policy: Policy, path: str) -> list[dict[str, Any]] | None:
     """一篇收藏的图片清单（同 manifest 顺序：正文图在前、评论图在后）。不是收藏里的文本 → None。
     只列 read_asset 读得到的路径：规则过、文件真在。meta.json / manifest.json 是服务自己读，不对外开放。"""
-    oid = _object_id(policy, path)
-    if not oid:
+    ref = _object_ref(policy, path)
+    if not ref:
         return None
-    obj_rel = f"{XHS_ARCHIVE}/{oid}"
+    src, oid = ref
+    obj_rel = f"{policy.archive_name}/{src}/{oid}"
     obj = policy.root.joinpath(*obj_rel.split("/"))
     meta = _load_json(obj / "meta.json") or {}
     try:
@@ -301,11 +308,12 @@ def list_dir(policy: Policy, args: dict[str, Any]) -> dict[str, Any]:
         roots = []
         for r in policy.roots():
             label = {XHS_VISIBLE: "小红书收藏：每篇一个笔记（给人看的版本）",
-                     XHS_ARCHIVE: "小红书收藏：每篇一个文件夹，里面是机读版 derived/agent.md、附件全文 derived/attachments/*.md、批注 notes.json"}.get(r, "你开放的文件夹")
+                     policy.xhs_archive: "小红书收藏：每篇一个文件夹，里面是机读版 derived/agent.md、附件全文 derived/attachments/*.md、批注 notes.json",
+                     f"{layout.ATTACHMENTS_DIRNAME}/{XHS_SOURCE}": f"小红书收藏的附件：每篇一个文件夹，全文在 {layout.FULLTEXT_DIRNAME}/*.md"}.get(r, "你开放的文件夹")
             roots.append({"path": r, "type": "dir", "label": label})
         return {"path": "", "entries": roots, "total": len(roots), "offset": 0, "next_offset": None}
     rel, base = policy.resolve_dir(path)
-    titles = _item_titles() if rel == XHS_ARCHIVE else {}
+    titles = _item_titles() if rel == policy.xhs_archive else {}
     entries: list[dict[str, Any]] = []
     try:
         scanned = sorted(os.scandir(base), key=lambda e: e.name)
@@ -337,18 +345,23 @@ def list_dir(policy: Policy, args: dict[str, Any]) -> dict[str, Any]:
 # ---------------------------------------------------------------- search
 
 def _archive_paths(item: dict[str, Any]) -> tuple[str | None, list[str]]:
-    """一篇收藏的机读版和附件全文的相对路径（存在才给）。"""
+    """一篇收藏的机读版和附件全文的相对路径（存在才给）。
+    1202：目录数据里的路径先换成当前布局（rel_in_layout）；附件全文经 storage.attachments_dir（隐藏布局在 _attachments/）。"""
     from .. import storage
     agent = item.get("agent_md")
-    agent = agent if isinstance(agent, str) and agent else None
+    agent = storage.rel_in_layout(agent) if isinstance(agent, str) and agent else None
     atts: list[str] = []
     if agent:
-        base = agent.rsplit("/derived/", 1)[0]
-        d = storage.vault_root().joinpath(*base.split("/"), "derived", "attachments")
-        try:
-            atts = sorted(f"{base}/derived/attachments/{p.name}" for p in d.glob("*.md") if p.is_file())
-        except OSError:
-            atts = []
+        segs = agent.split("/")
+        if len(segs) >= 3:
+            src, sid = segs[1], segs[2]
+            vault = storage.vault_root()
+            d = storage.attachments_dir(src, sid, fulltext=True, vault=vault)
+            base = storage.attachments_rel(src, sid, fulltext=True, vault=vault)
+            try:
+                atts = sorted(f"{base}/{p.name}" for p in d.glob("*.md") if p.is_file())
+            except OSError:
+                atts = []
         if not storage.vault_root().joinpath(*agent.split("/")).is_file():
             agent = None
     return agent, atts

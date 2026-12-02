@@ -13,8 +13,9 @@ from .read import EXIT_ERROR, EXIT_OK, dump_json
 
 
 def _trash_path(relative: str) -> Path:
-    root = (storage.vault_root() / '_trash').resolve()
-    target = (storage.vault_root() / relative).resolve()
+    """回收站记录里的 trash_dir（写入时的布局）→ 当前布局下的绝对路径（1202：前缀经 storage.vault_path 换算）。"""
+    root = storage.trash_root().resolve()
+    target = storage.vault_path(relative).resolve()
     if not target.is_relative_to(root) or target == root:
         raise ValueError('回收站路径越界')
     return target
@@ -44,8 +45,9 @@ def _delete_item(conn, item_id: str) -> dict[str, Any]:
         return {'item_id': item_id, 'status': 'missing'}
     from .render import sanitize_title
     vault = storage.vault_root()
+    storage.ensure_writable(vault)
     obj = storage.object_dir(row['source'], row['source_id'])
-    relative = f"_trash/{row['source']}/{row['source_id']}"
+    relative = f"{storage.trash_rel(vault)}/{row['source']}/{row['source_id']}"
     trash = _trash_path(relative)
     trash.mkdir(parents=True, exist_ok=True)
     pending = conn.execute("SELECT * FROM tombstones WHERE item_id = ? AND state = 'pending'", (item_id,)).fetchone()
@@ -83,10 +85,10 @@ def _delete_item(conn, item_id: str) -> dict[str, Any]:
                 saved = f'notes/{n}-{file.name}'
                 files.append({'original': file.relative_to(vault).as_posix(), 'saved': saved})
         cover = ''
-        data = vault / '_archive/catalog-data.json'
+        data = storage.archive_root(vault) / 'catalog-data.json'
         if data.exists():
             entry = next((x for x in storage.read_json(data).get('items', []) if x['id'] == item_id), {})
-            cover = entry.get('cover') or ''
+            cover = storage.rel_in_layout(entry.get('cover') or '', vault)
         original_prefix = obj.relative_to(vault).as_posix()
         if cover.startswith(original_prefix + '/'):
             cover = relative + '/object/' + cover[len(original_prefix) + 1:]
@@ -96,7 +98,7 @@ def _delete_item(conn, item_id: str) -> dict[str, Any]:
               'deleted_at': pending['deleted_at'] if pending is not None else datetime.now(timezone.utc).isoformat()}
     if pending is None:
         index_mod.write_tombstone(conn, {**record, 'state': 'pending'})
-    _move_into_trash(vault, obj, trash, files)
+    _move_into_trash(vault, obj, trash, files, row['source'], row['source_id'])
     conn.execute('DELETE FROM objects WHERE item_id = ?', (item_id,))
     conn.execute("UPDATE tombstones SET state = 'done' WHERE item_id = ?", (item_id,))
     conn.commit()
@@ -114,8 +116,10 @@ def _delete_item(conn, item_id: str) -> dict[str, Any]:
     return out
 
 
-def _move_into_trash(vault: Path, obj: Path, trash: Path, files: list[dict]) -> None:
-    """③：已经挪过的跳过（续删时用）。"""
+def _move_into_trash(vault: Path, obj: Path, trash: Path, files: list[dict], source: str = '', source_id: str = '') -> None:
+    """③：已经挪过的跳过（续删时用）。
+    1202 隐藏布局：附件不在对象目录里（在可见的 _attachments/），对象进回收站后把它们收回 object/ 里，
+    回收站里永远是自带附件的完整一份（恢复 / 切布局都不用管它在哪）。"""
     for file in files:
         src, dst = vault / file['original'], trash / file['saved']
         if src.exists() and not dst.exists():
@@ -123,6 +127,8 @@ def _move_into_trash(vault: Path, obj: Path, trash: Path, files: list[dict]) -> 
             shutil.move(str(src), str(dst))
     if obj.exists() and not (trash / 'object').exists():
         shutil.move(str(obj), str(trash / 'object'))
+    if source and source_id and (trash / 'object').exists():
+        storage.export_attachments(source, source_id, trash / 'object', vault=vault)
 
 
 def _finish_without_row(conn, tomb: dict) -> dict[str, Any]:
@@ -130,7 +136,8 @@ def _finish_without_row(conn, tomb: dict) -> dict[str, Any]:
     vault = storage.vault_root()
     trash = _trash_path(tomb['trash_dir'])
     saved = storage.read_json(trash / 'restore.json') if (trash / 'restore.json').exists() else {'files': []}
-    _move_into_trash(vault, storage.object_dir(tomb['source'], tomb['source_id']), trash, saved['files'])
+    _move_into_trash(vault, storage.object_dir(tomb['source'], tomb['source_id']), trash, saved['files'],
+                     tomb['source'], tomb['source_id'])
     index_mod.write_tombstone(conn, {**tomb, 'state': 'done'})
     from . import problems
     problems.resolve_item(tomb['item_id'])
@@ -163,12 +170,17 @@ def restore_item(conn, item_id: str) -> dict:
     if (trash / 'object').exists():
         obj.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(trash / 'object'), str(obj))
+    storage.import_attachments(row['source'], row['source_id'], obj, vault=vault)   # 1202：隐藏布局下附件回到 _attachments/
     for file, target in zip(snapshot['files'], targets):
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(trash / file['saved']), str(target))
     for table in ('objects', 'sources', 'relations'):
         for record in snapshot['tables'][table]:
             record = {k: v for k, v in record.items() if k != 'id'}
+            if table == 'objects' and record.get('object_dir'):
+                record['object_dir'] = storage.rel_in_layout(record['object_dir'], vault)
+            elif table == 'sources' and record.get('raw_dir'):
+                record['raw_dir'] = storage.rel_in_layout(record['raw_dir'], vault)
             if table == 'relations':
                 # 1024 之前的快照里可能带着重复行：走同一个去重插入，恢复回来不再变回多行
                 index_mod.add_relation(conn, **record, commit=False)
@@ -213,23 +225,27 @@ TRASH_SCRIPT_NAME = 'trash-page.js'
 
 def publish_trash(vault=None):
     vault = vault or storage.vault_root()
-    conn = index_mod.connect(vault / '_archive/index.db')
+    conn = index_mod.connect(storage.archive_root(vault) / 'index.db')
     try:
         items = [dict(r) for r in conn.execute('SELECT * FROM tombstones ORDER BY deleted_at DESC')]
     finally:
         conn.close()
     for item in items:
+        # 1202：记录里的路径是写入时的布局，给页面的一律换成当前布局（封面走 getResourcePath）
+        item['trash_dir'] = storage.rel_in_layout(item.get('trash_dir') or '', vault)
+        if item.get('cover'):
+            item['cover'] = storage.rel_in_layout(item['cover'], vault)
         item['restorable'] = (vault / item['trash_dir'] / 'restore.json').exists()
         item['has_files'] = (vault / item['trash_dir']).exists()
     from .catalog import _write_if_changed  # 1023：内容没变不写，不让 Dataview 重画
-    _write_if_changed(vault / '_archive/trash-data.json', json.dumps({'items': items}, ensure_ascii=False, indent=2) + '\n')
+    _write_if_changed(storage.archive_root(vault) / 'trash-data.json', json.dumps({'items': items}, ensure_ascii=False, indent=2) + '\n')
     script = (Path(__file__).parent / 'assets/trash-view.js').read_text(encoding='utf-8')
     # 第 3 批：页头带 lb-page: trash，用户改了名也按标记找回那一份重写（不再按固定名另冒一份「回收站.md」）
     # 批次 D · C16：和目录页同一套前导（lb-page-lib 在前面：host、样式挂 head、提示 / 确认 / busy、手机只读）；
     # 标题和说明挪进页面脚本里画（cssclasses 让外框隐形规则只作用在这一页）
     # 1102：脚本不再整段烤进 md，和目录页一样存 _archive/trash-page.js、md 里只放 ```lb-page 块（catalog._page_bootstrap）
     from .catalog import _PAGE_LIB, _page_bootstrap, library_pages
-    _write_if_changed(vault / '_archive' / TRASH_SCRIPT_NAME, _PAGE_LIB + '\n' + script + '\n')
+    _write_if_changed(storage.archive_root(vault) / TRASH_SCRIPT_NAME, _PAGE_LIB + '\n' + script + '\n')
     page = library_pages(vault)['trash']
     _write_if_changed(vault / page, '---\nlb-page: trash\ncssclasses: [lb-trashpage]\n---\n\n' + _page_bootstrap(TRASH_SCRIPT_NAME) + '\n')
 

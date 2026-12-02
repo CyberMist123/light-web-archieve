@@ -29,7 +29,7 @@ def test_mention_pending_skips_non_object_meta(tmp_path, monkeypatch, raw):
     # mention.py：meta.json 是合法 JSON 但不是对象时，当它没有 meta（回退 前缀-来源id），不让整个 pending 崩
     monkeypatch.setenv("LINK_BRAIN_HOME", str(tmp_path))
     monkeypatch.setenv("LINK_BRAIN_VAULT", str(tmp_path / "vault"))
-    d = tmp_path / "vault" / storage.ARCHIVE_DIRNAME / "xiaohongshu" / "abc"
+    d = storage.archive_root(tmp_path / "vault") / "xiaohongshu" / "abc"
     d.mkdir(parents=True)
     (d / "notes.json").write_text(json.dumps({"annotations": [
         {"id": "m1", "ts": "2026-10-25T10:00:00Z", "text": "@Fable", "to_fable": True}]}), encoding="utf-8")

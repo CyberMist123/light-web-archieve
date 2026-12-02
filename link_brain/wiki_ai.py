@@ -74,7 +74,7 @@ def _materials(texts: list[str], vault: Path | None) -> list[dict[str, str]]:
     if not ids:
         return []
     try:
-        data = json.loads(((vault or storage.vault_root()) / storage.ARCHIVE_DIRNAME / "catalog-data.json").read_text(encoding="utf-8"))
+        data = json.loads((storage.archive_root(vault) / "catalog-data.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return []
     items = data.get("items") if isinstance(data, dict) else None

@@ -64,7 +64,7 @@ def wiki_rel(node_path: str) -> str:
 
 
 def meta_path(vault: Path | None = None) -> Path:
-    return (vault or storage.vault_root()) / "_archive" / META_NAME
+    return storage.archive_root(vault) / META_NAME
 
 
 def load_meta(vault: Path | None = None) -> dict[str, Any]:
@@ -438,7 +438,7 @@ def render(node_path: str, node_name: str, org: dict[str, Any], no_pick: list[di
               f"- **怎么找的**：索引「{node_path}」收的 {based} 篇全部读了机读版（正文 / 图片文字 / 视频文字稿 / 评论），"
               f"抽出 {n_objects} 个对象；由 {model or '文本 AI'} 按 deep-report.md 的方法整理。",
               "- **注意**：链接只收原帖里写着的（标「帖内给出」），没有逐个打开核实；没给链接的写「看原帖」。"
-              "这一页是生成的，原帖为准；重新生成会覆盖（旧版在 _archive/wiki-history/）。", ""]
+              "这一页是生成的，原帖为准；重新生成会覆盖（旧版在归档目录的 wiki-history/）。", ""]
     if org["top"]:
         lines += ["## 先看这几个", ""]
         for t in org["top"]:
@@ -466,7 +466,7 @@ def _backup(path: Path, vault: Path) -> str | None:
         old = path.read_text(encoding="utf-8")
     except OSError:
         return None
-    folder = vault / "_archive" / HISTORY_DIR
+    folder = storage.archive_root(vault) / HISTORY_DIR
     folder.mkdir(parents=True, exist_ok=True)
     name = f"{datetime.now():%Y%m%d-%H%M%S}-" + re.sub(r"[^\w.-]+", "_", path.stem)[:40] + ".txt"
     storage.atomic_write_text(folder / name, old)

@@ -5,15 +5,17 @@
    开头 `/`、空段、`.` / `..`、段尾的点或空格（Windows 会悄悄去掉）、设备名（CON / NUL …）。
    不做「帮你改对」：大小写 / 斜杠变体一律拒，客户端用 list / search 给出的原样路径。
 2. **规则**（只看字符串）：
-   - 永远禁止：任何以 `.` 开头的段（`.obsidian/**`、`.git`、`.env` …）、`_trash/**`、
-     `_archive/**` 里除下面三种以外的一切（数据库、日志、problems.jsonl、catalog-data.json、raw、meta.json …）。
-   - `@xhs`（小红书收藏库）开放：`Web/Xiaohongshu/**` 的笔记 + 每篇 `_archive/xiaohongshu/<id>/` 下的
+   - 永远禁止：任何以 `.` 开头的段（`.obsidian/**`、`.git`、`.env` …）、回收站（两种布局的都算）、
+     归档根里除下面三种以外的一切（数据库、日志、problems.jsonl、catalog-data.json、raw、meta.json …）。
+     1202 隐藏布局：**只精确放行当前布局的归档根**这一个点号段（它后面再有点号段照旧拒），不是当前布局的那个归档目录
+     当内部目录拒；附件全文在可见的 `_attachments/<source>/<id>/全文/*.md`，只在隐藏布局下放行。
+   - `@xhs`（小红书收藏库）开放：`Web/Xiaohongshu/**` 的笔记 + 每篇 `<归档根>/xiaohongshu/<id>/` 下的
      `derived/agent.md`（机读版）、`derived/attachments/*.md`（附件全文）、`notes.json`（批注）。
    - 用户加的文件夹：它下面的文本文件。
    - 库外的本机文件夹（设置里填绝对路径）：以虚拟路径 `@ext/<名字>/…` 出现，规则和库内文件夹完全一样
      （同样三道防护，第三道的「真路径」换成那个文件夹的真路径）；不收盘符根、家目录根、包含或位于 vault 内的路径。
    - 只读文本：`.md` / `.markdown` / `.txt`（外加上面那一个 notes.json）；`.txt` 文件名像密钥的也拒。
-   - 图片（只给 read_asset，另走 `asset_rule`）：只开放 `@xhs` 每篇 `_archive/xiaohongshu/<id>/raw/vNNNN/assets/`
+   - 图片（只给 read_asset，另走 `asset_rule`）：只开放 `@xhs` 每篇 `<归档根>/xiaohongshu/<id>/raw/vNNNN/assets/`
      下的 `.webp / .jpg / .jpeg / .png / .gif`（扩展名小写）。用户加的文件夹里的图片默认不开（`USER_FOLDER_IMAGES`）。
 3. **文件系统**：`lstat` 必须是普通文件（不是符号链接 / 联接点）、只有一个硬链接；
    `realpath` 的结果必须和「vault 真路径 + 规范形」**逐字相等**——父目录里藏着链接 / 联接点、
@@ -29,13 +31,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
 
+from .. import layout
 from .config import XHS
 
 EXT = "@ext"            # 库外文件夹的虚拟顶层
 
 XHS_VISIBLE = "Web/Xiaohongshu"
-XHS_ARCHIVE = "_archive/xiaohongshu"
-INTERNAL_TOP = {"_archive", "_trash"}
+XHS_SOURCE = "xiaohongshu"
+# 两种布局的归档 / 回收站目录 + 隐藏布局的附件目录：不许整个开放（check_folder / 候选文件夹）
+INTERNAL_TOP = set(layout.ARCHIVE_NAMES) | set(layout.TRASH_NAMES) | {layout.ATTACHMENTS_DIRNAME}
 TEXT_EXT = {".md", ".markdown", ".txt"}
 MAX_READ_BYTES = 30 * 1024 * 1024
 IMAGE_EXT = {".webp": "image/webp", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".gif": "image/gif"}
@@ -43,9 +47,13 @@ USER_FOLDER_IMAGES = False      # 用户加的文件夹里的图片开不开：�
 
 _ID = r"[A-Za-z0-9_-]{1,64}"
 _SRC = r"(?:xiaohongshu|bilibili)"   # 1101：B 站收藏也在收藏库里（recent 会列出来），机读版 / 原图同样开放
-_ARCHIVE_FILE = re.compile(rf"^_archive/{_SRC}/{_ID}/(derived/agent\.md|derived/attachments/[^/]+\.md|notes\.json)$")
-_ARCHIVE_ASSET = re.compile(rf"^_archive/{_SRC}/{_ID}/raw/v[0-9]{{4}}/assets/[^/]+\.(webp|jpg|jpeg|png|gif)$")
-_ARCHIVE_DIR = re.compile(rf"^_archive(/{_SRC}(/{_ID}(/derived(/attachments)?)?)?)?$")
+# 归档根之后的那段（归档根本身按当前布局单独核，见 Policy.archive_name）
+_ARCHIVE_FILE = re.compile(rf"^{_SRC}/{_ID}/(derived/agent\.md|derived/attachments/[^/]+\.md|notes\.json)$")
+_ARCHIVE_ASSET = re.compile(rf"^{_SRC}/{_ID}/raw/v[0-9]{{4}}/assets/[^/]+\.(webp|jpg|jpeg|png|gif)$")
+_ARCHIVE_DIR = re.compile(rf"^({_SRC}(/{_ID}(/derived(/attachments)?)?)?)?$")
+# 隐藏布局的附件全文（可见目录 _attachments/<source>/<id>/全文/*.md）：原件 pdf / docx 不是文本，照旧不开放
+_ATT_FILE = re.compile(rf"^{_SRC}/{_ID}/{re.escape(layout.FULLTEXT_DIRNAME)}/[^/]+\.md$")
+_ATT_DIR = re.compile(rf"^({_SRC}(/{_ID}(/{re.escape(layout.FULLTEXT_DIRNAME)})?)?)?$")
 _RESERVED = re.compile(r"^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$", re.I)
 _SECRETISH = re.compile(r"(api[-_ ]?key|secret|passw|token|credential|cookie|密码|密钥|口令)", re.I)
 
@@ -143,6 +151,30 @@ class Policy:
     def xhs(self) -> bool:
         return XHS in self.folders
 
+    # 1202：当前布局的归档根名（`_archive` / `._archive`）、隐藏布局下才有的可见附件目录
+    @property
+    def archive_name(self) -> str:
+        return layout.names(self.root)[0]
+
+    @property
+    def xhs_archive(self) -> str:
+        return f"{self.archive_name}/{XHS_SOURCE}"
+
+    @property
+    def attachments_open(self) -> bool:
+        return self.xhs and layout.kind(self.root) == layout.HIDDEN
+
+    def _archive_tail(self, segs: list[str]) -> str | None:
+        """rel 在当前布局的归档根里 → 根后面那段（可能是 ""）；不在 → None。根后面再有点号段一律算不在（交给点号规则拒）。"""
+        if segs[0] != self.archive_name or any(s.startswith(".") for s in segs[1:]):
+            return None
+        return "/".join(segs[1:])
+
+    def _attachments_tail(self, segs: list[str]) -> str | None:
+        if segs[0] != layout.ATTACHMENTS_DIRNAME or not self.attachments_open or any(s.startswith(".") for s in segs[1:]):
+            return None
+        return "/".join(segs[1:])
+
     @property
     def user_folders(self) -> tuple[str, ...]:
         return tuple(f for f in self.folders if f != XHS)
@@ -151,19 +183,27 @@ class Policy:
         """开放的根（list 不给路径时列它们）。"""
         out: list[str] = []
         if self.xhs:
-            out += [XHS_VISIBLE, XHS_ARCHIVE]
+            out += [XHS_VISIBLE, self.xhs_archive]
+        if self.attachments_open:
+            out.append(f"{layout.ATTACHMENTS_DIRNAME}/{XHS_SOURCE}")
         out += [f for f in self.user_folders if f not in out]
         return out
 
     # —— 第二道：只看字符串 ——
     def file_rule(self, rel: str) -> None:
         segs = rel.split("/")
+        tail = self._archive_tail(segs)
+        if tail is not None:
+            if self.xhs and _ARCHIVE_FILE.match(tail):
+                return
+            raise Denied("FORBIDDEN", "归档目录里只开放每篇的机读版、附件全文和批注")
+        tail = self._attachments_tail(segs)
+        if tail is not None:
+            if _ATT_FILE.match(tail):
+                return
+            raise Denied("FORBIDDEN", "附件目录里只开放每篇附件的全文（.md）")
         if any(s.startswith(".") for s in segs):
             raise Denied("FORBIDDEN", "隐藏目录和文件（.obsidian 等）永远不开放")
-        if segs[0] == "_archive":
-            if self.xhs and _ARCHIVE_FILE.match(rel):
-                return
-            raise Denied("FORBIDDEN", "_archive 里只开放每篇的机读版、附件全文和批注")
         if segs[0] in INTERNAL_TOP:
             raise Denied("FORBIDDEN", "这个目录是程序内部状态，不开放")
         ext = os.path.splitext(segs[-1])[1].lower()
@@ -180,15 +220,16 @@ class Policy:
     def asset_rule(self, rel: str) -> None:
         """图片（read_asset）的第二道：只看字符串。和 file_rule 互不相通：图片路径 read 读不到，文本路径 read_asset 读不到。"""
         segs = rel.split("/")
-        if any(s.startswith(".") for s in segs):
-            raise Denied("FORBIDDEN", "隐藏目录和文件（.obsidian 等）永远不开放")
+        tail = self._archive_tail(segs)
         ext = os.path.splitext(segs[-1])[1]
+        if any(s.startswith(".") for s in (segs if tail is None else segs[1:])):
+            raise Denied("FORBIDDEN", "隐藏目录和文件（.obsidian 等）永远不开放")
         if ext not in IMAGE_EXT:
             raise Denied("NOT_IMAGE", "只开放图片（.webp / .jpg / .jpeg / .png / .gif，扩展名小写）")
-        if segs[0] == "_archive":
-            if self.xhs and _ARCHIVE_ASSET.match(rel):
+        if tail is not None:
+            if self.xhs and _ARCHIVE_ASSET.match(tail):
                 return
-            raise Denied("FORBIDDEN", "_archive 里只开放每篇收藏 raw/vNNNN/assets/ 下的原图")
+            raise Denied("FORBIDDEN", "归档目录里只开放每篇收藏 raw/vNNNN/assets/ 下的原图")
         if segs[0] in INTERNAL_TOP:
             raise Denied("FORBIDDEN", "这个目录是程序内部状态，不开放")
         if USER_FOLDER_IMAGES and any(rel.startswith(f + "/") for f in self.user_folders):
@@ -200,10 +241,14 @@ class Policy:
         if rel == "":
             return True
         segs = rel.split("/")
+        tail = self._archive_tail(segs)
+        if tail is not None:
+            return self.xhs and bool(_ARCHIVE_DIR.match(tail))
+        tail = self._attachments_tail(segs)
+        if tail is not None:
+            return bool(_ATT_DIR.match(tail))
         if any(s.startswith(".") for s in segs):
             return False
-        if segs[0] == "_archive":
-            return self.xhs and bool(_ARCHIVE_DIR.match(rel))
         if segs[0] in INTERNAL_TOP:
             return False
         for root in ([XHS_VISIBLE] if self.xhs else []) + list(self.user_folders):
@@ -215,7 +260,12 @@ class Policy:
         """rel 本身在某个开放文件夹之内（而不只是它的祖先）。"""
         if self.xhs and (rel == XHS_VISIBLE or rel.startswith(XHS_VISIBLE + "/")):
             return True
-        if self.xhs and _ARCHIVE_DIR.match(rel) and rel.startswith(XHS_ARCHIVE):
+        segs = rel.split("/")
+        tail = self._archive_tail(segs)
+        if self.xhs and tail is not None and _ARCHIVE_DIR.match(tail) and rel.startswith(self.xhs_archive):
+            return True
+        att = self._attachments_tail(segs)
+        if att is not None and _ATT_DIR.match(att) and rel.startswith(f"{layout.ATTACHMENTS_DIRNAME}/{XHS_SOURCE}"):
             return True
         return any(rel == f or rel.startswith(f + "/") for f in self.user_folders)
 
@@ -299,7 +349,7 @@ def check_folder(root: str | os.PathLike, rel: object) -> str:
     if any(s.startswith(".") for s in segs):
         raise Denied("FORBIDDEN", "隐藏目录（.obsidian 等）不能开放")
     if segs[0] in INTERNAL_TOP:
-        raise Denied("FORBIDDEN", "_archive / _trash 是程序内部目录，不能整个开放")
+        raise Denied("FORBIDDEN", "归档 / 回收站 / 附件目录是程序内部目录，不能整个开放")
     root = Path(os.path.realpath(root))
     probe = Policy(root=root, folders=(rel,))
     probe._real_ok(rel, want_dir=True)

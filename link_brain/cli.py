@@ -355,7 +355,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("catalog", help="重写 vault 里的收藏目录页（纯程序拼，不联网）")
     p.add_argument("--print-cats", action="store_true", help="只打印当前生效的大类（设置页载入用），不重建")
-    p.add_argument("--if-dirty", action="store_true", help="只在有待重建（_archive/catalog-dirty.json）时重建")
+    p.add_argument("--if-dirty", action="store_true", help="只在有待重建（归档目录里的 catalog-dirty.json）时重建")
 
     # 10-10 索引树（库根 索引.md → _archive/index-data.json）与节点 wiki
     from . import indextree, wiki as wiki_mod
@@ -476,7 +476,7 @@ def build_parser() -> argparse.ArgumentParser:
     note_print.add_parser(sub)
     playlist_mod.add_parser(sub)
 
-    p = sub.add_parser("chatter-report", help="1015：全库评论里多少被判成水话（机读版略去）、有没有误伤；只读，结果另存 _archive/chatter-report.json")
+    p = sub.add_parser("chatter-report", help="1015：全库评论里多少被判成水话（机读版略去）、有没有误伤；只读，结果另存归档目录里的 chatter-report.json")
     p.add_argument("--samples", type=int, default=20, help="可能误伤的例子最多列几条")
     p.add_argument("--json", action="store_true", help="最后一行输出 JSON")
 
@@ -655,6 +655,9 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_OK
 
     from . import accounts, storage, synclog
+    gated = _layout_gate(args)
+    if gated is not None:
+        return gated
     code = EXIT_ERROR
     try:
         code = _dispatch(args)
@@ -675,6 +678,35 @@ def main(argv: list[str] | None = None) -> int:
         # 10-03 同步记录：这一步攒下的结果并进这次同步那行（sync-log.jsonl）；插件「立即同步」自己开的那次收尾
         if args.command != "synclog":
             synclog.finish_command(args.command, args, code)
+
+
+# 1202 归档布局闸：只读、不写归档的这几个命令不拦（archive-layout 自己就是管这件事的；problems 查列表 / 导出也不拦，插件要读它给用户看冲突）
+_LAYOUT_READ_ONLY = {"archive-layout", "doctor", "search", "retrieve", "list", "show", "mcp", "report", "usage", "synclog"}
+
+
+def _layout_gate(args) -> int | None:
+    """库里两种布局的归档目录同时在（或迁移器正在搬 / 搬了一半）：写归档的命令一律不跑，
+    登记 NEEDS_HUMAN.ARCHIVE_LAYOUT_CONFLICT（插件状态栏 / 问题面板看得到），退出 5（要人处理）。正常时返回 None。"""
+    if args.command in _LAYOUT_READ_ONLY:
+        return None
+    if args.command == "problems" and getattr(args, "problems_cmd", None) in ("list", "summary", "export"):
+        return None
+    from . import layout, read, storage
+    try:
+        storage.ensure_writable()
+        return None
+    except layout.LayoutConflict as exc:
+        reason = str(exc)
+    if storage.archive_layout() == layout.CONFLICT:
+        try:
+            from . import problems
+            problems.report("config", "NEEDS_HUMAN.ARCHIVE_LAYOUT_CONFLICT", reason)
+        except Exception as rexc:  # noqa: BLE001 - 登记不上也要如实拒绝
+            from .errtext import errtext
+            print(f"[cli] 问题记录没写上（{errtext(rexc)}）", file=sys.stderr)
+    read.dump_json(read.outcome({}, ok=False, code=layout.CONFLICT_CODE, message=reason))
+    print(f"没跑：{reason}", file=sys.stderr)
+    return EXIT_NEEDS_HUMAN
 
 
 def _version() -> int:

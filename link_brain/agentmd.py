@@ -553,7 +553,7 @@ def chatter_report(vault: Path | None = None, *, samples: int = 20) -> dict[str,
 
     from . import llm as llm_mod
     from . import storage
-    base = (vault / "_archive") if vault else storage.archive_root()
+    base = storage.archive_root(vault)
     total = hit = posts = 0
     suspects: list[dict[str, Any]] = []
     n_suspect = 0

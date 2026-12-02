@@ -61,7 +61,7 @@ def video_of(item: dict[str, Any]) -> dict[str, Any]:
     source, _, source_id = item_id.partition("-")
     obj = None
     if item.get("agent_md"):
-        obj = (storage.vault_root() / item["agent_md"]).parent.parent
+        obj = storage.vault_path(item["agent_md"]).parent.parent
     if obj is None or not (obj / "meta.json").is_file():
         src = item.get("source") or source
         sid = item.get("source_id") or source_id

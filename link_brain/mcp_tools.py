@@ -45,9 +45,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from . import domain, storage
+from . import domain, layout, storage
 from .errtext import errtext
-from .remote.policy import XHS_ARCHIVE, Denied, Policy, MAX_READ_BYTES
+from .remote.policy import Denied, Policy, MAX_READ_BYTES
 
 HISTORY_FILE = "search-history.md"
 HISTORY_TOP = 3            # 搜索历史每条记前几个命中标题
@@ -459,6 +459,8 @@ def read(ctx: Ctx, args: dict[str, Any]) -> dict[str, Any]:
     if not it:
         raise Denied("NOT_FOUND", f"没有这篇：{ref}（id 用 search / recent / selections 给出的）")
     agent = it.get("agent_md") if isinstance(it.get("agent_md"), str) else None
+    if agent:
+        agent = layout.rebase(agent, pol.root)   # 1202：目录数据可能是迁移前建的，前缀换成当前布局
     if not agent:
         raise Denied("NOT_FOUND", "这篇还没有机读版（agent.md），等下次同步渲染")
     target = pol.resolve_file(agent)
@@ -488,7 +490,8 @@ def read(ctx: Ctx, args: dict[str, Any]) -> dict[str, Any]:
     chunk = text[offset:offset + limit]
     end = offset + len(chunk)
     sid = _short_id(it.get("id"))
-    obj = pol.root.joinpath(*agent.split("/")[:3]) if agent.startswith("_archive/") else pol.root.joinpath(*XHS_ARCHIVE.split("/"), sid)   # 1101：B 站在 _archive/bilibili/
+    obj = (pol.root.joinpath(*agent.split("/")[:3]) if layout.is_archive_head(agent.split("/")[0])
+           else pol.root.joinpath(*pol.xhs_archive.split("/"), sid))   # 1101：B 站在 <归档根>/bilibili/
     out: dict[str, Any] = {
         "id": sid, "title": it.get("title") or "", "date": it.get("date") or "", "source_url": it.get("url"),
         "agent_md": _abs(ctx, agent), "note": _abs(ctx, it.get("note") if isinstance(it.get("note"), str) else None),
@@ -900,7 +903,7 @@ def history(ctx: Ctx, args: dict[str, Any]) -> dict[str, Any]:
             if l.startswith("## "):
                 tail = [l, "（…前面略…）"] + tail
                 break
-    return {"text": "\n".join(tail), "total_lines": len(lines), "path": _abs(ctx, f"_archive/{HISTORY_FILE}")}
+    return {"text": "\n".join(tail), "total_lines": len(lines), "path": _abs(ctx, f"{storage.archive_rel(ctx.policy.root)}/{HISTORY_FILE}")}
 
 
 # ---------------------------------------------------------------- index / wiki / guide（10-10 索引树）
@@ -1270,7 +1273,7 @@ def _legacy_lb_selection(args: dict[str, Any]) -> dict[str, Any]:
     from . import selections as smod
     root = storage.vault_root()
     paths = lambda it: {"visible_note": str(root / it["note"]) if it.get("note") else None,  # noqa: E731
-                        "agent_md": str(root / it["agent_md"]) if it.get("agent_md") else None}
+                        "agent_md": str(storage.vault_path(it["agent_md"], root)) if it.get("agent_md") else None}
     return smod.get_selection(args.get("name"), paths=paths, read_text=smod.read_agent)
 
 

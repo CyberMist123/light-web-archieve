@@ -104,7 +104,7 @@ def fake_ai(monkeypatch):
 
 
 def write_catalog(items):
-    d = storage.vault_root() / storage.ARCHIVE_DIRNAME
+    d = storage.archive_root()
     d.mkdir(parents=True, exist_ok=True)
     (d / "catalog-data.json").write_text(json.dumps({"items": items}, ensure_ascii=False), encoding="utf-8")
 

@@ -63,7 +63,7 @@ def wiki_dir(vault: Path | None = None) -> Path:
 
 
 def index_path(vault: Path | None = None) -> Path:
-    return (vault or storage.vault_root()) / storage.ARCHIVE_DIRNAME / INDEX_NAME
+    return storage.archive_root(vault) / INDEX_NAME
 
 
 def _history_dir(root: Path, page_id: str) -> Path:
@@ -642,7 +642,7 @@ def add_parser(sub) -> None:
     d = ws.add_parser("delete", help="删一页（挪进 PersonalWiki/.trash，历史留着）")
     d.add_argument("id")
     d.add_argument("--base-hash", default="")
-    ws.add_parser("index", help="重建 _archive/wiki-index.json（顺手给 Obsidian 里改过的页记一条外部编辑）")
+    ws.add_parser("index", help="重建归档目录里的 wiki-index.json（顺手给 Obsidian 里改过的页记一条外部编辑）")
     im = ws.add_parser("import", help="导入页面：JSON 或原型的 wiki-data.local.js；已有同 id / 同名的跳过")
     im.add_argument("file")
     ws.add_parser("trash", help="列出删掉的页（PersonalWiki/.trash）")

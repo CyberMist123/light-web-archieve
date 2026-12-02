@@ -660,7 +660,7 @@ def repeat_retry_due(ref: dict[str, Any]) -> bool:
 
 def pending_refines() -> list[tuple[str, str, int]]:
     rows = []
-    for vpath in sorted((storage.vault_root() / "_archive").glob("*/*/derived/vision.json")):
+    for vpath in sorted((storage.archive_root()).glob("*/*/derived/vision.json")):
         try:
             doc = storage.read_json(vpath)
         except (OSError, ValueError):

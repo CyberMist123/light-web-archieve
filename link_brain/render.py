@@ -9,6 +9,7 @@ from functools import lru_cache
 import html
 import json
 import os
+import posixpath
 import re
 import sys
 from datetime import datetime, timezone
@@ -192,11 +193,13 @@ def _attachments_md(attachments: list[dict[str, Any]], object_rel: str) -> list[
     if not attachments:
         return []
     rows = []
+    segs = object_rel.split("/")
     for att in attachments:
         label = attachment_label(att).replace("[", "（").replace("]", "）").replace("|", "·")
         local = att.get("file")
         if local:
-            target = f"{object_rel}/{local}"
+            # 1202：file_rel = 库相对的真实位置（隐藏布局在 _attachments/）；老调用方没给就照旧接在对象目录后面
+            target = att.get("file_rel") or f"{object_rel}/{local}"
             # wikilink 里出现这些字符会被当成别名/块引用分隔符，退回纯文本免得链接歪掉
             if any(ch in target for ch in "[]|#^"):
                 rows.append(f"> {label} — `{target}`")
@@ -204,7 +207,8 @@ def _attachments_md(attachments: list[dict[str, Any]], object_rel: str) -> list[
                 row = f"> [[{target}|{label}]]"
                 # PDF 转出来的全文（pdf2md）在的话给个入口，人和 AI 都能直接读
                 doc_id = att.get("doc_id")
-                text_rel = f"{object_rel}/derived/attachments/{doc_id}.md" if doc_id else None
+                text_rel = (f"{storage.attachments_rel(segs[1], segs[2], fulltext=True)}/{doc_id}.md"
+                            if doc_id and len(segs) >= 3 else None)
                 if text_rel and (storage.vault_root() / text_rel).exists():
                     row += f" · [[{text_rel}|全文]]"
                 rows.append(row)
@@ -1221,7 +1225,9 @@ def render_visible_md(
     # 原文 · 机读版 放**正文之上**（Owner 2026-09-17：这条入口该在顶上，不该沉到底）。
     # 包一层无框 callout [!lb-topbar] 只为能上样式（内部链接在 callout 里照样解析）——
     # 否则纯 markdown 链接吃主题默认色，Owner 反馈"发灰"。
-    topbar = "" if _is_bili(meta) else " · ".join(x for x in [f"[原文]({source_open_url(note, meta)})" if source_open_url(note, meta) else "", f"[[{object_rel}/derived/agent.md|机读版]]"] if x)
+    # 1202：可见布局「机读版」照旧是双链（一个字节不变；插件拦下点击改开只读标签页）；隐藏布局 agent.md 不在 Obsidian 索引里，
+    # 双链会变成「点了新建文件」，改成插件认的 <a class="lb-agent-link">（没有 href，插件不在时点了什么也不发生）
+    topbar = "" if _is_bili(meta) else " · ".join(x for x in [f"[原文]({source_open_url(note, meta)})" if source_open_url(note, meta) else "", agent_link(object_rel)] if x)
     parts = ["\n".join(fm)]
     if topbar:
         parts.append("> [!lb-topbar]\n> " + topbar)
@@ -1229,11 +1235,22 @@ def render_visible_md(
     return "\n\n".join(parts) + "\n"
 
 
+def agent_link(object_rel: str) -> str:
+    """页头「机读版」入口（1202）：可见布局 = 双链（老样子），隐藏布局 = 插件动作。两种插件都拦下来开同一个只读视图。
+    迁移器把这一处当路径字段换（archive_layout.AGENT_WIKILINK / AGENT_ANCHOR）。"""
+    from . import layout
+    rel = f"{object_rel}/derived/agent.md"
+    head = object_rel.split("/", 1)[0]
+    if head == layout.DIRNAMES[layout.HIDDEN][0]:
+        return f'<a class="lb-agent-link" data-lb-agent="{html.escape(rel, quote=True)}">机读版</a>'
+    return f"[[{rel}|机读版]]"
+
+
 def _annotate_block(meta: dict[str, Any], mode: str | None = None) -> str:
     """正文底部的批注块：一小段引导，载入共享 annotate-view.js（读写 notes.json）。
     批注/⭐ 全存 sidecar，不进正文；每次重渲染这段模板照样贴回来，数据在 sidecar 不丢。
     1102：默认写成 ```lb-page 块（LWA 插件 page-host.js 执行，不要 Dataview）；mode=dataviewjs 照旧写 dataviewjs（catalog.page_block_mode）。"""
-    return annotate_block(meta["item_id"], f"_archive/{meta['source']}/{meta['source_id']}/notes.json", mode)
+    return annotate_block(meta["item_id"], f"{storage.archive_rel()}/{meta['source']}/{meta['source_id']}/notes.json", mode)
 
 
 def annotate_block(item_id: str, note_rel: str, mode: str | None = None) -> str:
@@ -1245,16 +1262,22 @@ def annotate_block(item_id: str, note_rel: str, mode: str | None = None) -> str:
         return _page_bootstrap("annotate-view.js", {"itemId": item_id, "notePath": note_rel}, mode="lb-page")
     item_id = json.dumps(item_id)
     note_path = json.dumps(note_rel)
+    arc = storage.archive_rel()
+    find_root = (
+        f"while (lbRoot && !(await app.vault.adapter.exists(lbRoot + \"/{arc}\"))) lbRoot = lbRoot.includes(\"/\") ? lbRoot.slice(0, lbRoot.lastIndexOf(\"/\")) : \"\";\n"
+        if arc.startswith(".")
+        else f"while (lbRoot && !app.vault.getAbstractFileByPath(lbRoot + \"/{arc}\")) lbRoot = lbRoot.includes(\"/\") ? lbRoot.slice(0, lbRoot.lastIndexOf(\"/\")) : \"\";\n"
+    )
     return (
         "```dataviewjs\n"
         f"const itemId = {item_id};\n"
-        # 仓可能挂在别的库的子目录里：往上找第一个带 _archive 的目录当仓根
+        # 仓可能挂在别的库的子目录里：往上找第一个带归档目录的目录当仓根（1202：目录名跟着布局，可见布局字节不变）
         "let lbRoot = dv.current()?.file?.folder || \"\";\n"
-        "while (lbRoot && !app.vault.getAbstractFileByPath(lbRoot + \"/_archive\")) lbRoot = lbRoot.includes(\"/\") ? lbRoot.slice(0, lbRoot.lastIndexOf(\"/\")) : \"\";\n"
+        + find_root +
         "const lbPath = p => lbRoot ? lbRoot + \"/\" + p : p;\n"
         f"const notePath = lbPath({note_path});\n"
         "try {\n"
-        '  const code = await app.vault.adapter.read(lbPath("_archive/annotate-view.js"));\n'
+        f'  const code = await app.vault.adapter.read(lbPath("{arc}/annotate-view.js"));\n'
         "  // 脚本里有顶层 await，必须用 AsyncFunction 构造（普通 Function 会当语法错误抛）\n"
         "  const AsyncFunction = Object.getPrototypeOf(async function(){}).constructor;\n"
         '  await new AsyncFunction("dv", "app", "itemId", "notePath", code)(dv, app, itemId, notePath);\n'
@@ -1371,11 +1394,17 @@ def render_agent_md(
     for att in note.get("attachments") or []:
         target = att.get("file") or att.get("url") or ""
         doc_id = att.get("doc_id")
-        md_path = storage.derived_dir(meta.get("source") or source.get("source") or sources.names()[0], meta["source_id"]) / "attachments" / f"{doc_id}.md" if meta.get("source_id") else None
+        src_key = meta.get("source") or source.get("source") or sources.names()[0]
+        md_path = storage.attachments_dir(src_key, meta["source_id"], fulltext=True) / f"{doc_id}.md" if meta.get("source_id") else None
         from urllib.parse import quote
-        links_text = f"[下载文件](../{quote(target, safe='/')})" if att.get("file") else (f"[来源]({target})" if target else "")
+        # 机读版在 <对象>/derived/agent.md：链接相对它写（1202 隐藏布局附件在可见的 _attachments/，按真实位置算相对路径）
+        derived_rel = f"{storage.archive_rel()}/{src_key}/{meta.get('source_id')}/derived"
+        file_rel = att.get("file_rel")
+        down = posixpath.relpath(file_rel, derived_rel) if file_rel else (f"../{target}" if att.get("file") else "")
+        links_text = f"[下载文件]({quote(down, safe='/.')})" if att.get("file") else (f"[来源]({target})" if target else "")
         if md_path and md_path.is_file():
-            links_text += f" · [附件正文 Markdown](attachments/{doc_id}.md)"
+            full_rel = posixpath.relpath(f"{storage.attachments_rel(src_key, meta['source_id'], fulltext=True)}/{doc_id}.md", derived_rel)
+            links_text += f" · [附件正文 Markdown]({quote(full_rel, safe='/.')})"
         link_lines.append(f"- 附件：{attachment_label(att)} {links_text}")
     for x in ex.get("links_worth_opening") or []:
         why = x.get("why") or ""
@@ -1582,6 +1611,7 @@ def render_object(
     `llm=True` 时才会调小模型生成 `derived/extracted.json`（缺了或上次失败才调，
     `re_extract=True` 强制重调）。不管调没调，已有的 `extracted.json` 都会被读进来用。
     """
+    storage.ensure_writable()
     ensure_css_snippet()
     object_dir = storage.object_dir(source_key, source_id)
     meta_path = object_dir / "meta.json"
@@ -1596,24 +1626,29 @@ def render_object(
     derived_dir = storage.derived_dir(source_key, source_id)
     vision_path = derived_dir / "vision.json"
     vision_doc = storage.read_json(vision_path) if vision_path.exists() else {"images": []}
-    object_rel = f"_archive/{source_key}/{source_id}"
+    object_rel = f"{storage.archive_rel()}/{source_key}/{source_id}"
+    att_dir = storage.attachments_dir(source_key, source_id)
+    att_rel = storage.attachments_rel(source_key, source_id)
 
-    # 附件字节是事后补下来的（对象级 attachments/），这里回填到 source 的附件条目上
+    # 附件字节是事后补下来的（对象级 attachments/；1202 隐藏布局在可见的 _attachments/），这里回填到 source 的附件条目上。
+    # file 照旧是对象相对的规范写法（attachments/<名>，机读版 / 导出用），file_rel 是库相对的真实位置（可见笔记双链用）
     downloaded = attachments_mod.load_downloaded(source_key, source_id)
     # 1001（审计 raw-1）：事后解析 / 补查到的附件声明住对象级 attachments-resolved.json，这里只在内存里合并
     source_doc["note"]["attachments"] = attachments_mod.declared_attachments(object_dir, source_doc)
     for att in source_doc["note"].get("attachments") or []:
         got = downloaded.get(att.get("doc_id")) or next((r for r in downloaded.values() if r.get("name") == (att.get("name") or att.get("hint"))), None)
-        if got and (object_dir / "attachments" / got["file"]).exists():
+        if got and (att_dir / got["file"]).exists():
             att["doc_id"] = got["doc_id"]
             att["file"] = f"attachments/{got['file']}"
+            att["file_rel"] = f"{att_rel}/{got['file']}"
             att["status"] = "downloaded"
             att["bytes"] = got.get("bytes")
             att["sha256"] = got.get("sha256")
     represented = {att.get("doc_id") for att in source_doc["note"].get("attachments") or []}
     for doc_id, got in downloaded.items():
-        if doc_id not in represented and (object_dir / "attachments" / got["file"]).is_file():
-            source_doc["note"].setdefault("attachments", []).append({"doc_id": doc_id, "name": got.get("name") or got["file"], "file": f"attachments/{got['file']}", "status": "downloaded"})
+        if doc_id not in represented and (att_dir / got["file"]).is_file():
+            source_doc["note"].setdefault("attachments", []).append({"doc_id": doc_id, "name": got.get("name") or got["file"], "file": f"attachments/{got['file']}",
+                                                                     "file_rel": f"{att_rel}/{got['file']}", "status": "downloaded"})
     report = attachments_mod.update_status(source_key, source_id)
     meta["attachments_status"] = report["status"]
 

@@ -283,7 +283,7 @@ def choose(*, allow: list[str] | None = None, deny: list[str] | None = None, und
                 if tomb is None or (info.get("title") and (tomb["title"] or bv) == bv):   # 没屏蔽过，或上次只记了 BV 号现在有标题了
                     index_mod.write_tombstone(conn, {"source": SOURCE, "source_id": bv, "item_id": domain.item_id(SOURCE, bv),
                                                      "title": info.get("title") or bv, "url": CANONICAL_FMT.format(bvid=bv),
-                                                     "cover": None, "deleted_at": now, "trash_dir": f"_archive/bilibili-sync/denied/{bv}",
+                                                     "cover": None, "deleted_at": now, "trash_dir": f"{storage.archive_rel()}/bilibili-sync/denied/{bv}",
                                                      "state": "done"})
             data["updated_at"] = now
         storage.update_json(choices_path(), apply, lock_name="bilibili-choices", missing_ok=True)
@@ -967,10 +967,10 @@ def publish_pending(vault: Path | None = None, *, max_duration_s: int | None = N
     vault = vault or storage.vault_root()
     data = pending_data(max_duration_s=max_duration_s)
     try:
-        sync_dir = vault / "_archive" / favorites.SYNC_DIRNAME
+        sync_dir = storage.archive_root(vault) / favorites.SYNC_DIRNAME
         sync_dir.mkdir(parents=True, exist_ok=True)
         _write_if_changed(sync_dir / PENDING_DATA, json.dumps(data, ensure_ascii=False, indent=1) + "\n")
-        _write_if_changed(vault / "_archive" / PENDING_SCRIPT,
+        _write_if_changed(storage.archive_root(vault) / PENDING_SCRIPT,
                           _PAGE_LIB + "\n" + (_ASSETS / "bili-pending-view.js").read_text(encoding="utf-8") + "\n")
         _write_if_changed(vault / pending_page_name(vault),
                           "---\nlb-page: bili-pending\ncssclasses: [lb-bilipage]\n---\n\n" + _page_bootstrap(PENDING_SCRIPT) + "\n")

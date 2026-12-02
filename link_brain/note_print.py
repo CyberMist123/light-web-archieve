@@ -83,7 +83,7 @@ def load_object(target: str) -> dict[str, Any]:
         notes = {}
     return {"obj": obj, "dir": od, "meta": meta, "raw": raw, "source": source_doc, "manifest": manifest,
             "note": note, "visible_text": vis_text, "notes": notes,
-            "object_rel": f"_archive/{obj['source']}/{obj['source_id']}",
+            "object_rel": f"{storage.archive_rel()}/{obj['source']}/{obj['source_id']}",
             "title": meta.get("title") or note.get("title") or obj.get("title") or "未命名"}
 
 

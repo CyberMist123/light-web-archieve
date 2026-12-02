@@ -65,11 +65,11 @@ def _h(*parts: Any) -> str:
 
 
 def cache_path(vault: Path | None = None) -> Path:
-    return (vault or storage.vault_root()) / "_archive" / CACHE_NAME
+    return storage.archive_root(vault) / CACHE_NAME
 
 
 def overrides_path(vault: Path | None = None) -> Path:
-    return (vault or storage.vault_root()) / "_archive" / OVERRIDES_NAME
+    return storage.archive_root(vault) / OVERRIDES_NAME
 
 
 def _load(path: Path) -> dict[str, Any]:

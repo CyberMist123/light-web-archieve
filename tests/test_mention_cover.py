@@ -7,7 +7,7 @@ from link_brain import mention, storage
 
 
 def _mk_item(vault, source, sid, annotations, meta=None, notes_raw=None):
-    d = vault / storage.ARCHIVE_DIRNAME / source / sid
+    d = storage.archive_root(vault) / source / sid
     d.mkdir(parents=True)
     if notes_raw is not None:
         (d / "notes.json").write_text(notes_raw, encoding="utf-8")

@@ -334,7 +334,7 @@ def recheck(*, limit: int = 0, verbose: bool = False, budget_left=None) -> dict[
     探到就下字节并挂上；结果记 derived/web_recheck.json，探明的不再重复查。仍探不到的汇总报警。
     """
     from . import adapter as xhs
-    base = storage.vault_root() / "_archive" / "xiaohongshu"
+    base = storage.archive_root() / "xiaohongshu"
     found, failed, checked = [], [], 0
     blocked = ""
     out_of_time = False

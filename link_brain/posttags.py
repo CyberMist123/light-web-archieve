@@ -49,11 +49,11 @@ def _now() -> str:
 
 
 def data_path(vault: Path | None = None) -> Path:
-    return (vault or storage.vault_root()) / "_archive" / DATA_NAME
+    return storage.archive_root(vault) / DATA_NAME
 
 
 def history_path(vault: Path | None = None) -> Path:
-    return (vault or storage.vault_root()) / "_archive" / HISTORY_NAME
+    return storage.archive_root(vault) / HISTORY_NAME
 
 
 def load(vault: Path | None = None) -> dict[str, Any]:

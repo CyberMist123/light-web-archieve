@@ -163,6 +163,11 @@ def _note_tags(vault: Path, visible: str | None) -> list[str]:
     return out
 
 
+def _obj_rel(obj_dir: Path) -> str:
+    """对象目录的库相对写法 `<归档目录>/<source>/<id>`（1202：归档目录名跟着布局，照 obj_dir 真实所在的那层取，不写死）。"""
+    return f"{obj_dir.parent.parent.name}/{obj_dir.parent.name}/{obj_dir.name}"
+
+
 def _cover(obj_dir: Path, source: str, source_id: str, version: int) -> str | None:
     """封面 = manifest 里第一张下成功的图片，返回 vault 相对路径（供 getResourcePath）。"""
     return _cover_info(obj_dir, source, source_id, version)[0]
@@ -185,13 +190,13 @@ def _cover_info(obj_dir: Path, source: str, source_id: str, version: int) -> tup
             if file:
                 w, h = media.get("width"), media.get("height")
                 ok = isinstance(w, int) and isinstance(h, int) and w > 0 and h > 0
-                return f"_archive/{source}/{source_id}/{file}", (w if ok else None), (h if ok else None)
+                return f"{_obj_rel(obj_dir)}/{file}", (w if ok else None), (h if ok else None)
     # 兜底：直接扫 assets 第一张
     assets = raw_dir / "assets"
     if assets.is_dir():
         for p in sorted(assets.iterdir()):
             if p.suffix.lower() in {".webp", ".jpg", ".jpeg", ".png", ".gif"}:
-                return f"_archive/{source}/{source_id}/raw/v{version:04d}/assets/{p.name}", None, None
+                return f"{_obj_rel(obj_dir)}/raw/v{version:04d}/assets/{p.name}", None, None
     return None, None, None
 
 
@@ -211,7 +216,7 @@ def _bili_card(obj_dir: Path, source: str, source_id: str, version: int, note: d
             file = str(media["file"])
             rel = file if file.startswith("raw/") else f"raw/v{version:04d}/{file}"
             if (obj_dir / rel).is_file():
-                out["video"] = f"_archive/{source}/{source_id}/{rel}"
+                out["video"] = f"{_obj_rel(obj_dir)}/{rel}"
             break
     return out
 
@@ -491,7 +496,7 @@ def collect(vault: Path, source: str | None = None, *, skipped: list[dict[str, s
     src = sources.get(source)
     items: list[dict[str, Any]] = []
     big_cats = effective_big_cats()
-    base = vault / "_archive" / source
+    base = storage.archive_root(vault) / source
     try:   # 1019 专辑：用户在小红书里给收藏分的组（albums sync 读来的），和标签分开
         album_map = src.note_albums() if "albums" in src.capabilities else {}
     except Exception:  # noqa: BLE001 - 读不到就当没有专辑
@@ -507,7 +512,7 @@ def collect(vault: Path, source: str | None = None, *, skipped: list[dict[str, s
             from .errtext import errtext
             reason = str(exc) if isinstance(exc, _BadItem) else errtext(exc)
             iid = _load_obj(obj_dir / "meta.json").get("item_id")
-            entry = {"item_id": iid if isinstance(iid, str) else "", "path": f"_archive/{source}/{obj_dir.name}",
+            entry = {"item_id": iid if isinstance(iid, str) else "", "path": _obj_rel(obj_dir),
                      "status": "skipped", "error": reason[:200]}
             LAST_SKIPPED.append(entry)   # build 先清空、run() 报出来（不改 collect 的调用方式，替身照旧能用）
             if skipped is not None:
@@ -575,7 +580,7 @@ def _collect_one(vault: Path, source: str, obj_dir: Path, big_cats: list[tuple[s
         # 图片文字 + 识图结果（表格 Markdown / 图片描述）一起进检索；精细识图（第二层 refined）成功就用它替代第一层
         "ocr": "\n".join(filter(None, (_image_search_text(im) for im in ok_images if not _is_comment_image(im)))),
         "comment_ocr": "\n".join(filter(None, (_image_search_text(im) for im in ok_images if _is_comment_image(im)))),
-        "attachments": "\n\n".join(p.read_text(encoding="utf-8") for p in sorted((obj_dir / "derived" / "attachments").glob("*.md"))),
+        "attachments": "\n\n".join(p.read_text(encoding="utf-8") for p in sorted(storage.attachments_dir_of(obj_dir, fulltext=True).glob("*.md"))),
         # 第 10 批：用户自己的批注进检索（词法 + 语义）；问收藏另按 notes.json 的修改时间现读，不必等重建目录
         "notes": annotation_text(notes_doc),
         # 1015 第二批 ask：用户划的重点进检索（和批注同权）
@@ -589,7 +594,7 @@ def _collect_one(vault: Path, source: str, obj_dir: Path, big_cats: list[tuple[s
             "id": meta.get("item_id", source_id),
             "title": meta.get("title") or source_id,
             "note": visible,
-            "notes_path": f"_archive/{source}/{source_id}/notes.json",
+            "notes_path": f"{_obj_rel(obj_dir)}/notes.json",
             "starred": bool(notes_doc.get("starred")),
             "starred_at": notes_doc.get("starred_at"),
             **dict(zip(("cover", "cover_w", "cover_h"), _cover_info(obj_dir, source, source_id, version))),
@@ -597,7 +602,7 @@ def _collect_one(vault: Path, source: str, obj_dir: Path, big_cats: list[tuple[s
             # 1001 审计 ui-4：不再另存拼好的 search_text（与 search_fields 全文重复，占了一半体积）；
             # 读方（retrieval.fields / 目录页 itemText / semantic）都以 search_fields 为准
             "search_fields": search_fields,
-            "agent_md": f"_archive/{source}/{source_id}/derived/agent.md",
+            "agent_md": f"{_obj_rel(obj_dir)}/derived/agent.md",
             "attachment_files": report["files"],
             "attachment_missing": report["missing"],
             "attachment_errors": report["errors"],
@@ -664,7 +669,7 @@ def publish_fonts(vault: Path) -> list[str]:
 
     字体只是外观：拷失败不影响目录重建（页面退回系统衬线字体）。"""
     written: list[str] = []
-    dest = vault / "_archive" / FONTS_DIR
+    dest = storage.archive_root(vault) / FONTS_DIR
     for src in sorted(_FONTS.glob("*")) if _FONTS.is_dir() else []:
         if not src.is_file() or src.suffix.lower() not in (".woff2", ".txt"):
             continue
@@ -757,7 +762,7 @@ def migrate_note_blocks(vault: Path, notes: list[Any], mode: str) -> int:
 
     page-blocks.json 记着上次换成的 mode：一样就什么也不做（不是每次重建都扫全库）；换了 mode（或第一次升级）才扫一遍。
     这一块是机器生成、每次重渲都整块贴回的，所以不存快照。"""
-    marker = vault / "_archive" / PAGE_BLOCKS_NAME
+    marker = storage.archive_root(vault) / PAGE_BLOCKS_NAME
     try:
         if json.loads(marker.read_text(encoding="utf-8")).get("notes") == mode:
             return 0
@@ -792,7 +797,7 @@ def library_pages(vault):
                 role = "chat"
             elif "cssclasses: [lb-catalog]" in text[:150]:
                 role = "starred" if ("const starredPage = true;" in text or STARRED_SCRIPT_NAME in text) else "catalog"
-            elif "_archive/trash-data.json" in text:
+            elif "/trash-data.json" in text:
                 role = "trash"  # 第 3 批以前的回收站页没有页头标记
         if role:
             pages[role] = file.name
@@ -813,7 +818,7 @@ _SEARCH_CACHE: dict[str, Any] = {"stamp": None, "items": None}
 
 def load_search_index(vault: Path | None = None) -> dict[str, dict[str, Any]]:
     """{id: {search_fields, pinyin}}；没有 / 读坏了 = {}（fail-open：读方退回没有全文的老样子）。按 mtime 缓存。"""
-    path = (vault or storage.vault_root()) / "_archive" / SEARCH_NAME
+    path = storage.archive_root(vault) / SEARCH_NAME
     try:
         stamp = (str(path), path.stat().st_mtime_ns)
         if _SEARCH_CACHE["stamp"] == stamp:
@@ -885,7 +890,7 @@ def mark_dirty(reason: str, vault: Path | None = None) -> None:
     """目录的输入变了：记一笔待重建（fail-open，记不上只是等下一次重建）。
     1103：读改写和 _clear_dirty 的「比序号再删」放进同一把小锁——小红书、B 站同步并行时，别让一边的记号被另一边删掉。"""
     try:
-        path = (vault or storage.vault_root()) / "_archive" / DIRTY_NAME
+        path = storage.archive_root(vault) / DIRTY_NAME
         with storage.file_lock(DIRTY_LOCK, wait_s=10, owner="catalog.mark_dirty"):
             try:
                 old = json.loads(path.read_text(encoding="utf-8"))
@@ -902,7 +907,7 @@ def mark_dirty(reason: str, vault: Path | None = None) -> None:
 
 def dirty_state(vault: Path | None = None) -> dict[str, Any] | None:
     try:
-        return json.loads(((vault or storage.vault_root()) / "_archive" / DIRTY_NAME).read_text(encoding="utf-8"))
+        return json.loads((storage.archive_root(vault) / DIRTY_NAME).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
 
@@ -930,7 +935,7 @@ def _clear_dirty(vault: Path, seen: dict[str, Any] | None) -> None:
     """build 开始时看到的那份记号没被更新过才删（建的过程中又有新改动 → 留着，下一次再建）。"""
     if seen is None:
         return
-    path = vault / "_archive" / DIRTY_NAME
+    path = storage.archive_root(vault) / DIRTY_NAME
     try:
         with storage.file_lock(DIRTY_LOCK, wait_s=10, owner="catalog._clear_dirty"):
             if json.loads(path.read_text(encoding="utf-8")).get("seq") == seen.get("seq"):
@@ -942,6 +947,7 @@ def _clear_dirty(vault: Path, seen: dict[str, Any] | None) -> None:
 @storage.locked("catalog-build", wait_s=120)  # CONVENTIONS §6.4：remove / attachments / topics / 插件都会调
 def build(vault: Path | None = None, *, source: str | None = None) -> tuple[Path, int, Path]:
     vault = vault or storage.vault_root()
+    storage.ensure_writable(vault)
     now = datetime.now().astimezone()
     dirty_seen = dirty_state(vault)
     # 1104：读不出的那几篇没进目录——collect 记进 LAST_SKIPPED，留给 run() 报出来（build 不写问题记录，见 CONVENTIONS §3.4）
@@ -954,7 +960,7 @@ def build(vault: Path | None = None, *, source: str | None = None) -> tuple[Path
             f"{x['item_id'] or x['path']}（{x['error']}）" for x in skipped[:5]), file=sys.stderr)
     pages = library_pages(vault)
 
-    data_path = vault / "_archive" / DATA_NAME
+    data_path = storage.archive_root(vault) / DATA_NAME
     data_path.parent.mkdir(parents=True, exist_ok=True)
     from .retrieval import ALIASES
     cats_order = [name for name, _ in effective_big_cats()] + [OTHER_CAT]
@@ -1034,21 +1040,21 @@ def build(vault: Path | None = None, *, source: str | None = None) -> tuple[Path
     # 1023：内容没变就不动 catalog-data（它的 mtime 就是页面的版本号，一变页面就整面更新）；
     # 「核对过」的时间记在 catalog-state.checked_at，页面判「数据较旧」时一起看。
     changed = not (isinstance(old_payload, dict) and _same_content(old_payload, payload)
-                   and (vault / "_archive" / SEARCH_NAME).exists())
+                   and (storage.archive_root(vault) / SEARCH_NAME).exists())
     if changed:
         # 先写检索索引再写目录数据：页面看到新目录时索引已经是新的（按 id 并，差一拍也只是少几篇的全文）
         storage.atomic_write_text(
-            vault / "_archive" / SEARCH_NAME,
+            storage.archive_root(vault) / SEARCH_NAME,
             json.dumps({"built_at": now.isoformat(), "items": search_index}, ensure_ascii=False, separators=(",", ":")),
         )
         storage.atomic_write_text(data_path, json.dumps(payload, ensure_ascii=False, indent=1))
 
     catalog_path = vault / pages["catalog"]
     # 先写脚本再写页：页面载入时脚本已经是新的
-    _write_if_changed(vault / "_archive" / CATALOG_SCRIPT_NAME, _CATALOG_SCRIPT)
-    _write_if_changed(vault / "_archive" / STARRED_SCRIPT_NAME, _STARRED_SCRIPT)
-    _write_if_changed(vault / "_archive" / CHAT_SCRIPT_NAME, _CHAT_SCRIPT)
-    _write_if_changed(vault / "_archive" / WIKI_SCRIPT_NAME, _WIKI_SCRIPT)
+    _write_if_changed(storage.archive_root(vault) / CATALOG_SCRIPT_NAME, _CATALOG_SCRIPT)
+    _write_if_changed(storage.archive_root(vault) / STARRED_SCRIPT_NAME, _STARRED_SCRIPT)
+    _write_if_changed(storage.archive_root(vault) / CHAT_SCRIPT_NAME, _CHAT_SCRIPT)
+    _write_if_changed(storage.archive_root(vault) / WIKI_SCRIPT_NAME, _WIKI_SCRIPT)
     publish_fonts(vault)
     # 1102：页面块按 page_block_mode() 写（默认 lb-page）；旧库的 dataviewjs 页在这里自然换掉（内容不同才写）
     mode = page_block_mode()
@@ -1061,7 +1067,7 @@ def build(vault: Path | None = None, *, source: str | None = None) -> tuple[Path
 
     # 部署笔记底部批注块用的共享脚本（每篇笔记的批注块会 adapter.read 它）；前面拼上共享前导。
     _write_if_changed(
-        vault / "_archive" / "annotate-view.js",
+        storage.archive_root(vault) / "annotate-view.js",
         _PAGE_LIB + "\n" + (_ASSETS / "annotate-view.js").read_text(encoding="utf-8"),
     )
     # 1102：每篇笔记里的批注块按 mode 换写法（dataviewjs ↔ lb-page），只换那一块、不重渲；做过的 mode 记在 page-blocks.json，换了 mode 才再扫一遍
@@ -1073,7 +1079,7 @@ def build(vault: Path | None = None, *, source: str | None = None) -> tuple[Path
         print(f"[catalog] 批注块没换成新写法：{errtext(exc)}", file=sys.stderr)
 
     storage.atomic_write_text(
-        vault / "_archive" / STATE_NAME,
+        storage.archive_root(vault) / STATE_NAME,
         json.dumps({"last_built": (now.isoformat() if changed else (old_payload or {}).get("built_at") or now.isoformat()),
                     "checked_at": now.isoformat()}, ensure_ascii=False, indent=1),
     )
@@ -1118,7 +1124,7 @@ def patch_items(updates: dict[str, dict[str, Any]], vault: Path | None = None, *
     文件不在 / 读坏了也跳过（fail-open，星标本身已经写进 notes.json）。返回改了几篇。
     report（批次 D，CM3）：给了就在锁里写完立刻 os.stat，填 report['catalog_stat'] = {mtime, size}（页面 LB.data.adopt 的 written）。"""
     vault = vault or storage.vault_root()
-    data_path = vault / "_archive" / DATA_NAME
+    data_path = storage.archive_root(vault) / DATA_NAME
     if not updates or not data_path.exists():
         return 0
     try:
@@ -1146,7 +1152,7 @@ def drop_items(item_ids: list[str], vault: Path | None = None, *, wait_s: float 
     """删除后把这几篇就地摘出 catalog-data.json，不整份重建（1019 作者：删 5 篇要好几秒——整份重建冷跑十几秒）。
     和 build / patch_items 抢同一把锁；拿不到、文件不在或读坏了返回 False，调用方退回整份重建。"""
     vault = vault or storage.vault_root()
-    data_path = vault / "_archive" / DATA_NAME
+    data_path = storage.archive_root(vault) / DATA_NAME
     gone = {str(i) for i in item_ids if i}
     if not gone or not data_path.exists():
         return False

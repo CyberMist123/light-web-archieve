@@ -25,7 +25,7 @@ _CACHE: dict[str, Any] = {"stamp": None, "items": []}
 
 
 def archive_path():
-    return storage.vault_root() / "_archive" / "chat-archive.json"
+    return storage.archive_root() / "chat-archive.json"
 
 
 def is_saved(item: dict[str, Any] | None) -> bool:

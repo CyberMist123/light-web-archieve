@@ -67,7 +67,7 @@ _ITEM_CACHE = {}
 
 def load_items() -> list[dict[str, Any]]:
     """读 catalog-data.json 的 items；没有就空列表（fail-open）。"""
-    path = storage.vault_root() / "_archive" / "catalog-data.json"
+    path = storage.archive_root() / "catalog-data.json"
     try:
         stamp = (str(path), path.stat().st_mtime_ns)
         if _ITEM_CACHE.get("stamp") == stamp:
@@ -80,8 +80,27 @@ def load_items() -> list[dict[str, Any]]:
     items = items if isinstance(items, list) else []
     from .catalog import merge_search_index
     merge_search_index(items)  # 1015：检索全文拆在 catalog-search-index.json，并回来
+    _rebase_item_paths(items)
     _ITEM_CACHE.update(stamp=stamp, items=items)
     return _with_live_notes(items)
+
+
+_ITEM_PATH_KEYS = ("agent_md", "notes_path", "cover", "video")
+
+
+def _rebase_item_paths(items: list[dict[str, Any]]) -> None:
+    """1202：目录数据可能是另一种归档布局下建的（迁移后还没重建、或回退后）：路径字段打头的归档目录名换成当前布局。
+    只动这几个路径字段，就地改（和缓存同一份）。"""
+    vault = storage.vault_root()
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        for k in _ITEM_PATH_KEYS:
+            v = it.get(k)
+            if isinstance(v, str) and v:
+                nv = storage.rel_in_layout(v, vault)
+                if nv != v:
+                    it[k] = nv
 
 
 _NOTES_CACHE: dict[str, Any] = {"key": None, "items": None}
@@ -2799,7 +2818,7 @@ _SELFTEST_NOTE = ("【标题】周末做番茄炒蛋\n【作者】测试用户\n
 
 def _sample_image() -> Path:
     """测 OCR / 识图用的图：库里第一张图；库里没有就现画一张带字的（临时文件）。"""
-    base = storage.vault_root() / "_archive" / "xiaohongshu"
+    base = storage.archive_root() / "xiaohongshu"
     if base.is_dir():
         for obj in sorted(base.iterdir()):
             imgs = [p for p in sorted(obj.glob("raw/v*/assets/*")) if p.suffix.lower() in {".webp", ".jpg", ".jpeg", ".png"}]

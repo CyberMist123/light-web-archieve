@@ -56,7 +56,6 @@ _VC_RUNTIME_DIR = _add_vc_runtime_dir()
 
 # vault 布局常量（唯一真相；其余模块从这里取）
 VAULT_DIRNAME = "vault"
-ARCHIVE_DIRNAME = "_archive"
 VISIBLE_SUBDIR = ("Web", "Xiaohongshu")
 INDEX_DB_NAME = "index.db"
 RAW_VERSION_PREFIX = "v"

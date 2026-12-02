@@ -85,7 +85,7 @@ def _check_file(path: Path) -> None:
 
 def _have_by_name(object_dir: Path, name: str) -> Path | None:
     """库里已经有同名文件（以前手动挂过、doc_id 记成 manual-…）就别再去网上下一遍。"""
-    local = object_dir / "attachments" / name
+    local = storage.attachments_dir_of(object_dir) / name
     return local if name and local.is_file() and local.stat().st_size > 0 else None
 
 
@@ -202,10 +202,10 @@ def inventory(object_dir: Path, meta=None) -> dict[str, Any]:
     for att in declared:
         got = next((r for r in records if (att.get("doc_id") and r.get("doc_id") == att["doc_id"])
                     or ((att.get("name") or att.get("hint")) and r.get("name") == (att.get("name") or att.get("hint")))), {})
-        local = object_dir / "attachments" / got.get("file", "")
+        local = storage.attachments_dir_of(object_dir) / got.get("file", "")
         exists = local.is_file() and local.stat().st_size > 0
         doc_id = att.get("doc_id") or got.get("doc_id")
-        md = object_dir / "derived" / "attachments" / f"{doc_id}.md"
+        md = storage.attachments_dir_of(object_dir, fulltext=True) / f"{doc_id}.md"
         files.append({"doc_id": doc_id, "name": att.get("name") or got.get("name") or att.get("hint") or "附件",
                       "downloaded": exists, "status": "downloaded" if exists else att.get("status", "metadata_only"), "pages": att.get("page_num"), "file": str(local) if exists else None,
                       "markdown": str(md) if md.is_file() else None, "url": att.get("url")})
@@ -214,8 +214,8 @@ def inventory(object_dir: Path, meta=None) -> dict[str, Any]:
     for got in records:
         if got.get("doc_id") in represented:
             continue
-        local = object_dir / "attachments" / got.get("file", "")
-        md = object_dir / "derived" / "attachments" / f"{got.get('doc_id')}.md"
+        local = storage.attachments_dir_of(object_dir) / got.get("file", "")
+        md = storage.attachments_dir_of(object_dir, fulltext=True) / f"{got.get('doc_id')}.md"
         files.append({"doc_id": got.get("doc_id"), "name": got.get("name") or local.name,
                       "downloaded": local.is_file() and local.stat().st_size > 0,
                       "file": str(local) if local.is_file() else None,
@@ -346,7 +346,7 @@ def download_for_object(
 
     known = load_downloaded(source_key, source_id)
     results: list[dict[str, Any]] = []
-    dest_dir = object_dir / "attachments"
+    dest_dir = storage.attachments_dir_of(object_dir)
     staging = object_dir / ".attachment-staging"
     backoff = _load_backoff(object_dir)
     now = datetime.now().astimezone()
@@ -533,7 +533,7 @@ def _manual_ids(replaced: list[dict[str, Any]], keep_id: str) -> list[str]:
 
 def _retire_manual_md(object_dir: Path, manual_ids: list[str], keep_id: str, *, dry_run: bool = False) -> list[str]:
     """manual-… 那份转好的 md：真编号还没有 md 就改名沿用（同一份文件，不必再转一遍），有了就删掉重复的。"""
-    md_dir = object_dir / "derived" / "attachments"
+    md_dir = storage.attachments_dir_of(object_dir, fulltext=True)
     real = md_dir / f"{keep_id}.md"
     actions = []
     for mid in manual_ids:
@@ -571,7 +571,7 @@ def manual_attach(source_key: str, source_id: str, file_path: str, doc_id: str |
     declared = declared_attachments(object_dir, source_doc)
 
     known = load_downloaded(source_key, source_id)
-    dest_dir = object_dir / "attachments"
+    dest_dir = storage.attachments_dir_of(object_dir)
     dest_dir.mkdir(parents=True, exist_ok=True)
 
     # 认领哪一条声明：调用方给了 doc_id 就只认它；否则按文件名认。
@@ -627,7 +627,7 @@ def dedupe(*, dry_run: bool = True) -> dict[str, Any]:
     不联网。dry_run 只读、只报会改哪几篇；不 dry_run 才写 attachments.json、并掉重复的 md、重渲染这一篇。
     同一文件下有两个以上真编号、或全是 manual 的，判不了谁对，只报不改。
     """
-    base = storage.vault_root() / "_archive"
+    base = storage.archive_root()
     plans, skipped = [], []
     for path in sorted(base.glob("*/*/attachments.json")):
         obj = path.parent

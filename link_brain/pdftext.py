@@ -74,7 +74,7 @@ def _backing_off(prior: dict[str, Any], now: datetime | None = None) -> bool:
 
 
 def attachment_md_path(source_key: str, source_id: str, doc_id: str) -> Path:
-    return storage.derived_dir(source_key, source_id) / "attachments" / f"{doc_id}.md"
+    return storage.attachments_dir(source_key, source_id, fulltext=True) / f"{doc_id}.md"
 
 
 def _synclog_convert(item_id: str, meta: dict[str, Any], ok: bool, reason: str = "", code: str = "") -> None:
@@ -104,7 +104,7 @@ def convert_object_attachments(
     item_id = meta.get("item_id") or f"{source_key}-{source_id}"
     results = []
     for doc_id, record in attachments_mod.load_downloaded(source_key, source_id).items():
-        path = object_dir / "attachments" / (record.get("file") or "")
+        path = storage.attachments_dir_of(object_dir) / (record.get("file") or "")
         if not path.exists() or path.suffix.lower() not in CONVERTIBLE_SUFFIXES:
             continue
         out = attachment_md_path(source_key, source_id, doc_id)

@@ -11,7 +11,7 @@ from .mdsafe import neutralize  # 1001 C-2：导出包里的回答/机读版解�
 
 def export_bundle(ids, include_images=True, answer="", question="选中收藏", asked_at=None):
     vault = storage.vault_root()
-    data = json.loads((vault / "_archive/catalog-data.json").read_text(encoding="utf-8"))
+    data = json.loads((storage.archive_root(vault) / "catalog-data.json").read_text(encoding="utf-8"))
     by_id = {item["id"]: item for item in data["items"]}
     selected = [by_id[key] for key in dict.fromkeys(ids) if key in by_id]
     if not selected and not answer:
@@ -41,10 +41,10 @@ def export_bundle(ids, include_images=True, answer="", question="选中收藏", 
                 name = base + f"_{n}.md"
             names.add(name)
             index.append(f"- [{item['title']}]({quote(name)})")
-            body = (vault / item["agent_md"]).read_text(encoding="utf-8")
+            body = storage.vault_path(item["agent_md"], vault).read_text(encoding="utf-8")
             body += f"\n\n## 来源\n\n{item.get('url', '')}\n\n本地原文：{vault / item['note']}\n"
             if include_images:
-                obj = (vault / item["agent_md"]).parent.parent
+                obj = storage.vault_path(item["agent_md"], vault).parent.parent
                 meta = json.loads((obj / "meta.json").read_text(encoding="utf-8"))
                 raw = obj / "raw" / f"v{meta['current_version']:04d}"
                 manifest = json.loads((raw / "manifest.json").read_text(encoding="utf-8"))
@@ -162,13 +162,13 @@ def export_note_zip(item_id, *, include_video=True, include_pdf=True):
                     zf.write(src, f"{top}/video/video{src.suffix or '.mp4'}", compress_type=ZIP_STORED)
                     counts["video"] += 1
             # 附件：原件 + 转出的全文
-            att_dir = obj / "attachments"
+            att_dir = storage.attachments_dir_of(obj)
             if att_dir.is_dir():
                 for f in sorted(att_dir.iterdir()):
                     if f.is_file() and not f.name.endswith((".json", ".part")):
                         zf.write(f, f"{top}/attachments/{f.name}")
                         counts["attachments"] += 1
-            dmd = obj / "derived" / "attachments"
+            dmd = storage.attachments_dir_of(obj, fulltext=True)
             if dmd.is_dir():
                 for f in sorted(dmd.glob("*.md")):
                     zf.writestr(f"{top}/attachments/{f.name}", neutralize(f.read_text(encoding="utf-8")))

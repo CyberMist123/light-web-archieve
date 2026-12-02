@@ -380,7 +380,7 @@ def undo(uid: str, vault: Path | None = None) -> dict[str, Any]:
     with storage.file_lock(it.LOCK, wait_s=30, owner="index.edit-undo"):
         now = _read_bytes(it.index_path(vault))
         if now is None or _sha(now) != rec.get("after"):
-            return {"ok": False, "code": ARGS, "message": f"{it.index_rel()} 之后又改过了，没敢撤（原文在 _archive/{it.HISTORY_DIR}/ 里）"}
+            return {"ok": False, "code": ARGS, "message": f"{it.index_rel()} 之后又改过了，没敢撤（原文在 {storage.archive_rel(vault)}/{it.HISTORY_DIR}/ 里）"}
         text = str(rec.get("index") or "")
         it.write_index(text, "undo", vault, old=now, bom=bool(rec.get("bom")))
         if rec.get("overrides") is not None:

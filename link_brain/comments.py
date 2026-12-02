@@ -153,7 +153,7 @@ def add_comment(
         conn.close()
     if row is None:
         raise ValueError(f"库里没有 {item_id}")
-    object_dir = vault / row["object_dir"]
+    object_dir = storage.vault_path(row["object_dir"], vault)
     meta = json.loads((object_dir / "meta.json").read_text(encoding="utf-8"))
     path = _visible_path(meta, vault)
     if path is None:
@@ -211,7 +211,7 @@ def resolve_comment(item_id: str, comment_id: str, *, as_actor: str, vault: Path
         conn.close()
     if row is None:
         raise ValueError(f"库里没有 {item_id}")
-    object_dir = vault / row["object_dir"]
+    object_dir = storage.vault_path(row["object_dir"], vault)
     meta = json.loads((object_dir / "meta.json").read_text(encoding="utf-8"))
     path = _visible_path(meta, vault)
     if path is None:
@@ -244,7 +244,7 @@ def iter_open(for_actor: str, vault: Path | None = None) -> Iterator[tuple[str, 
     finally:
         conn.close()
     for row in rows:
-        meta_path = vault / row["object_dir"] / "meta.json"
+        meta_path = storage.vault_path(row["object_dir"], vault) / "meta.json"
         if not meta_path.is_file():
             continue
         meta = json.loads(meta_path.read_text(encoding="utf-8"))

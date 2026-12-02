@@ -342,6 +342,7 @@ def check_meta(meta: Any) -> str:
 
 
 def upsert_object(conn: sqlite3.Connection, meta: dict[str, Any], source_doc: dict[str, Any]) -> None:
+    storage.ensure_writable()
     bad = check_meta(meta)
     if bad:
         raise ValueError(bad)
@@ -370,6 +371,7 @@ def upsert_object(conn: sqlite3.Connection, meta: dict[str, Any], source_doc: di
             published_at=excluded.published_at,
             last_checked_at=excluded.last_checked_at,
             current_version=excluded.current_version,
+            object_dir=excluded.object_dir,
             visible_note=excluded.visible_note,
             images_complete=excluded.images_complete,
             comments_complete=excluded.comments_complete,
@@ -435,6 +437,36 @@ def add_source_version(
     conn.commit()
 
 
+def migrate_db_paths(conn: sqlite3.Connection, vault: Path, target_layout: str) -> dict[str, int]:
+    """1202：按 target_layout（visible / hidden）批量改写 index.db 里的路径列（objects.object_dir、
+    sources.raw_dir、tombstones.trash_dir、tombstones.cover）。单事务提交，返回每张表改了几行。"""
+    from . import layout
+    counts = {"objects": 0, "sources": 0, "tombstones": 0}
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        for row in conn.execute("SELECT item_id, object_dir FROM objects").fetchall():
+            nv = layout.rebase(row["object_dir"], vault, target_layout)
+            if nv != row["object_dir"]:
+                conn.execute("UPDATE objects SET object_dir = ? WHERE item_id = ?", (nv, row["item_id"]))
+                counts["objects"] += 1
+        for row in conn.execute("SELECT id, raw_dir FROM sources").fetchall():
+            nv = layout.rebase(row["raw_dir"], vault, target_layout)
+            if nv != row["raw_dir"]:
+                conn.execute("UPDATE sources SET raw_dir = ? WHERE id = ?", (nv, row["id"]))
+                counts["sources"] += 1
+        for row in conn.execute("SELECT item_id, trash_dir, cover FROM tombstones").fetchall():
+            nt = layout.rebase(row["trash_dir"], vault, target_layout) if row["trash_dir"] else row["trash_dir"]
+            nc = layout.rebase(row["cover"], vault, target_layout) if row["cover"] else row["cover"]
+            if nt != row["trash_dir"] or nc != row["cover"]:
+                conn.execute("UPDATE tombstones SET trash_dir = ?, cover = ? WHERE item_id = ?", (nt, nc, row["item_id"]))
+                counts["tombstones"] += 1
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
+    return counts
+
+
 def latest_source_sha256(conn: sqlite3.Connection, item_id: str) -> str | None:
     """最新版本的内容指纹。
 
@@ -448,7 +480,7 @@ def latest_source_sha256(conn: sqlite3.Connection, item_id: str) -> str | None:
     if not row:
         return None
     try:
-        doc = storage.read_json(storage.vault_root() / row["raw_dir"] / "source.json")
+        doc = storage.read_json(storage.vault_path(row["raw_dir"]) / "source.json")
         # 指纹口径归来源（1025 第二波 PR⑤b）：小红书就是 normalized_source_sha256
         from . import sources
         sha = sources.get(doc["source"]).fingerprint(doc) if doc.get("source") in sources.names() \
@@ -550,7 +582,7 @@ def reindex_all(conn: sqlite3.Connection, *, verbose: bool = False) -> ReindexRe
                 if conn.in_transaction:
                     conn.rollback()
                 guess = _guess_item_id(meta_path)
-                rel = f"_archive/{source_dir.name}/{object_dir.name}"
+                rel = f"{storage.archive_rel()}/{source_dir.name}/{object_dir.name}"
                 reindexed.failed.append({"item_id": guess, "status": "failed",
                                          "error": errtext(exc)[:200], "path": rel})
                 if verbose:

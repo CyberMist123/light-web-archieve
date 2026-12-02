@@ -76,7 +76,7 @@ _WIKI_HINT = re.compile(r"旅游|旅行|出行|攻略|景点|城市|地点|探�
 # ═══════════════════════════════════════════════════════════════════════════
 
 def archive_dir(vault: Path | None = None) -> Path:
-    return (vault or storage.vault_root()) / "_archive"
+    return storage.archive_root(vault)
 
 
 def data_path(vault: Path | None = None) -> Path:
@@ -1268,7 +1268,7 @@ def _build(vault: Path, items: list[dict[str, Any]] | None, catalog_built_at: st
     warnings = list(parsed.warnings)
     if migrated and migrated.get("again"):
         warnings.insert(0, {"line": 0, "text": f"{index_rel()} 找不到了，按原来的分类重新生成了一版；"
-                                               f"之前的版本在 _archive/{HISTORY_DIR}/ 里"})
+                                               f"之前的版本在 {storage.archive_rel(vault)}/{HISTORY_DIR}/ 里"})
     if not items:
         warnings.append({"line": 0, "text": "目录数据还没建好：先刷新一次目录，索引才有篇数"})
     elif pending_migration:
@@ -1842,7 +1842,7 @@ def remove_empty(path: str, vault: Path | None = None) -> dict[str, Any]:
         name = write_index(new_text, "remove", vault, old=raw, bom=bom)
     build(vault, force=True, auto_draft=False)
     return {"ok": True, "code": "", "backup": name,
-            "message": f"已从 {index_rel()} 删掉「{node['name']}」（原来的在 _archive/{HISTORY_DIR}/ 里）"}
+            "message": f"已从 {index_rel()} 删掉「{node['name']}」（原来的在 {storage.archive_rel(vault)}/{HISTORY_DIR}/ 里）"}
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -2366,7 +2366,7 @@ def use_draft(vault: Path | None = None) -> dict[str, Any]:
         pass
     data = build(vault, force=True, auto_draft=False)
     return {"ok": True, "code": "", "message": f"已换成草稿那版（{len(data['roots'])} 个大类，未归类 "
-                                                f"{data['unclassified']['count']} 篇）；原来的备份在 _archive/{HISTORY_DIR}/",
+                                                f"{data['unclassified']['count']} 篇）；原来的备份在 {storage.archive_rel(vault)}/{HISTORY_DIR}/",
             "backup": name, "roots": [p for p in data["roots"]], "unclassified": data["unclassified"]["count"]}
 
 
@@ -2623,7 +2623,7 @@ def apply_suggestions(ids: list[str], vault: Path | None = None) -> dict[str, An
 def add_parser(sub) -> None:
     p = sub.add_parser("index", help="索引树：库根的 索引.md → 每个节点几篇（build 重算 / show 看 / draft 起草 / use-draft 用草稿 / suggest 未归类建议 / apply 加入建议）")
     isub = p.add_subparsers(dest="index_command")
-    pb = isub.add_parser("build", help="重算 _archive/index-data.json（没有 索引.md 就按原来的分类迁移出一版）")
+    pb = isub.add_parser("build", help="重算归档目录里的 index-data.json（没有 索引.md 就按原来的分类迁移出一版）")
     pb.add_argument("--force", action="store_true", help="没变化也重算")
     ps = isub.add_parser("show", help="看索引（JSON）：整棵树带篇数；--node 看一个节点的篇目；--unclassified 看未归类")
     ps.add_argument("--node", default=None, help="节点路径，如 美食/菜谱")

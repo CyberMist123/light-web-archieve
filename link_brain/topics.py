@@ -29,7 +29,7 @@ _KEYWORD_OK = re.compile(r"^[\w][\w .·+&/'-]*$")
 
 
 def topics_path(vault: Path | None = None) -> Path:
-    return (vault or storage.vault_root()) / "_archive" / TOPICS_NAME
+    return storage.archive_root(vault) / TOPICS_NAME
 
 
 def _clean_text(value: Any, limit: int) -> str | None:
@@ -219,7 +219,7 @@ VECTORS_NAME = "topic-vectors.json"   # p0-catalog：主题向量按「主题文
 
 
 def vectors_path(vault: Path | None = None) -> Path:
-    return (vault or storage.vault_root()) / "_archive" / VECTORS_NAME
+    return storage.archive_root(vault) / VECTORS_NAME
 
 
 def _vector_key(cfg: dict[str, Any]) -> str:
@@ -362,7 +362,7 @@ def memberships(items: list[dict[str, Any]], topics: list[dict[str, Any]],
 
 def _counts(vault: Path) -> dict[str, int]:
     try:
-        data = json.loads((vault / "_archive" / "catalog-data.json").read_text(encoding="utf-8"))
+        data = json.loads((storage.archive_root(vault) / "catalog-data.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
     counts: dict[str, int] = {}
