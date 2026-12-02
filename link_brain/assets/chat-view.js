@@ -1597,7 +1597,9 @@ autosize();
 // ── 渲染 ──
 // markdown 一律走 renderScoped：插件 renderMarkdownScoped（返回 dispose）> 老插件 renderMarkdownInto > 没插件时 Dataview 的 dv.el（A11）。
 // 回答里的 ![[<归档>/…]]：补挂载前缀 + 归档根换算；隐藏布局下 ![[._archive/...]] 不在 Obsidian 索引里，
-// 转为真正的 <img src="getResourcePath(...)">（保留懒加载与原图路径供右键菜单 / 灯箱）
+// 不能在 MarkdownRenderer.render 之前直接输出 <img loading="lazy">（Obsidian 会在未挂载的容器上死等 lazy 图片加载导致渲染挂起），
+// 先替换成轻量占位 span，等 MarkdownRenderer 返回后再同步水合为 <span class="internal-embed image-embed"><img class="lbchat-embed-img"></span>，
+// 既零阻塞，又能自然复用 floatAnswerImages 绕排、右键菜单与灯箱。
 const fixEmbeds = md => String(md ?? '').replace(/!\[\[([^\]]+)\]\]/g, (whole, inner) => {
   const bar = String(inner).indexOf('|');
   const rawTarget = (bar < 0 ? inner : inner.slice(0, bar)).trim();
@@ -1606,24 +1608,45 @@ const fixEmbeds = md => String(md ?? '').replace(/!\[\[([^\]]+)\]\]/g, (whole, i
   if (!LB.isArchivePath || !LB.isArchivePath(rebased)) return whole;
   const full = lbPath(rebased);
   if (LB.layout === 'hidden' && app?.vault?.adapter?.getResourcePath) {
-    try {
-      const url = app.vault.adapter.getResourcePath(full);
-      if (url) {
-        const alt = String(alias || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;');
-        const safeUrl = String(url).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
-        return `<img class="lbchat-embed-img" src="${safeUrl}" alt="${alt}" loading="lazy">`;
-      }
-    } catch {}
+    const safeRel = String(full).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+    const safeAlias = String(alias || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+    return `<span class="lbchat-embed-slot" data-lb-rel="${safeRel}" data-lb-alias="${safeAlias}"></span>`;
   }
   return '![[' + full + (alias != null ? '|' + alias : '') + ']]';
 });
+function hydrateEmbeds(el) {
+  if (!el || typeof el.querySelectorAll !== 'function' || !app?.vault?.adapter?.getResourcePath) return;
+  for (const slot of el.querySelectorAll('span.lbchat-embed-slot[data-lb-rel]')) {
+    const rel = slot.getAttribute('data-lb-rel') || '';
+    const alias = slot.getAttribute('data-lb-alias') || '';
+    let url = '';
+    try { url = app.vault.adapter.getResourcePath(rel); } catch {}
+    if (!url) continue;
+    const doc = slot.ownerDocument || document;
+    const wrap = doc.createElement('span');
+    wrap.className = 'internal-embed media-embed image-embed is-loaded lbchat-embed-wrap';
+    wrap.setAttribute('src', rel);
+    const img = doc.createElement('img');
+    img.className = 'lbchat-embed-img';
+    img.src = url;
+    img.alt = alias;
+    const m = /^(\d+)(?:x(\d+))?$/.exec(alias.trim());
+    if (m) {
+      img.width = Number(m[1]);
+      img.style.maxWidth = m[1] + 'px';
+      if (m[2]) img.height = Number(m[2]);
+    }
+    wrap.appendChild(img);
+    slot.replaceWith(wrap);
+  }
+}
 async function renderScoped(md, el) {
   md = fixEmbeds(md);
   const p = provider();
   try {
-    if (typeof p?.renderMarkdownScoped === 'function') { const h = await p.renderMarkdownScoped(md, el, ''); return () => { try { h?.dispose?.(); } catch {} }; }
-    if (typeof p?.renderMarkdownInto === 'function') { await p.renderMarkdownInto(md, el); return () => {}; }
-    if (typeof dv.el === 'function') { const node = dv.el('div', md, { cls: 'lbchat-dvmd' }); el.append(node); return () => {}; }   // Dataview 异步渲染，节点整个挪过来，图片晚到也在里面
+    if (typeof p?.renderMarkdownScoped === 'function') { const h = await p.renderMarkdownScoped(md, el, ''); hydrateEmbeds(el); return () => { try { h?.dispose?.(); } catch {} }; }
+    if (typeof p?.renderMarkdownInto === 'function') { await p.renderMarkdownInto(md, el); hydrateEmbeds(el); return () => {}; }
+    if (typeof dv.el === 'function') { const node = dv.el('div', md, { cls: 'lbchat-dvmd' }); el.append(node); hydrateEmbeds(el); return () => {}; }   // Dataview 异步渲染，节点整个挪过来，图片晚到也在里面
   } catch {}
   el.setText(md);
   return () => {};

@@ -64,9 +64,9 @@ _ANNOT_SCRIPT_DV_RE = re.compile(r'(adapter\.read\(lbPath\(")(\.?_archive)(/anno
 _DV_ROOT_VIS_RE = re.compile(r'while \(lbRoot && !app\.vault\.getAbstractFileByPath\(lbRoot \+ "/_archive"\)\)')
 _DV_ROOT_HID_RE = re.compile(r'while \(lbRoot && !\(await app\.vault\.adapter\.exists\(lbRoot \+ "/\._archive"\)\)\)')
 
-# chat 历史里机器插入的配图嵌入（![[<arc>/<src>/<id>/raw/vNNNN/assets/...]]）
+# chat 历史里机器插入的配图嵌入（![[<arc>/<src>/<id>/raw/vNNNN/assets/...]] 或带 |宽 别名）
 _CHAT_EMBED_RE = re.compile(
-    r"(!\[\[)(\.?_archive)/((?:xiaohongshu|bilibili)/[A-Za-z0-9_-]+/raw/v[0-9]{4}/assets/[^\]|#^\r\n]+)(\]\])"
+    r"(!\[\[)(\.?_archive)/((?:xiaohongshu|bilibili)/[A-Za-z0-9_-]+/raw/v[0-9]{4}/assets/[^\]|#^\r\n]+)((?:\|[^\]\r\n]*)?\]\])"
 )
 # agent.md 里的机器生成路径行
 _AGENT_IMG_FOLDER_RE = re.compile(r"^(原图在 `)(\.?_archive)(/[^`]+`（)", re.M)

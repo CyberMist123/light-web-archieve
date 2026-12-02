@@ -101,7 +101,7 @@ def _build_rich_visible_vault(vault: Path) -> dict[str, Path]:
             {"role": "user", "content": "请解释 _archive/user-question.md 这个路径"},
             {
                 "role": "assistant",
-                "content": "看图：![[_archive/xiaohongshu/s1/raw/v0001/assets/image-001.png]]\n说明里提及 _archive/prose 不动。",
+                "content": "看图：![[_archive/xiaohongshu/s1/raw/v0001/assets/image-001.png|360]]\n说明里提及 _archive/prose 不动。",
                 "sources": [{
                     "id": "xhs-s1",
                     "cover": "_archive/xiaohongshu/s1/raw/v0001/assets/image-001.png",
@@ -199,7 +199,7 @@ def test_round_trip_visible_hidden_visible_byte_identical(tmp_path, monkeypatch)
 
     chat_hid = json.loads((vault / "._archive" / "chat-session.json").read_text(encoding="utf-8"))
     assert chat_hid["turns"][0]["content"] == "请解释 _archive/user-question.md 这个路径"
-    assert "![[._archive/xiaohongshu/s1/raw/v0001/assets/image-001.png]]" in chat_hid["turns"][1]["content"]
+    assert "![[._archive/xiaohongshu/s1/raw/v0001/assets/image-001.png|360]]" in chat_hid["turns"][1]["content"]
     assert "_archive/prose" in chat_hid["turns"][1]["content"]
     assert chat_hid["turns"][1]["sources"][0]["agent_md"] == "._archive/xiaohongshu/s1/derived/agent.md"
     assert "_attachments" in chat_hid["turns"][1]["sources"][0]["attachments"][0]["file"]
