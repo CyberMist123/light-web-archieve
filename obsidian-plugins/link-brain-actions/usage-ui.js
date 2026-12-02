@@ -6,6 +6,7 @@
 //   summary.recent（每次调用）· budget（今天 / 上限）。金额是后端按 pricing.json 现价折算的人民币估算，前端不算价钱。
 // 1027：旧的「余额与控制台」卡片（非 tableOnly 那一支）删了——服务商、余额、控制台 / 充值在④「更多 → 服务商与余额」（settings-pages.js renderKeyring）。
 'use strict';
+const archiveLayout = require('./archive-layout.js');
 module.exports = function (obsidian, plugin) {
   const PERIODS = [['7d', 7, '近 7 天'], ['30d', 30, '近 30 天']];
   const DIMS = [['providers', '服务商'], ['models', '模型'], ['features', '功能']];
@@ -261,7 +262,10 @@ module.exports = function (obsidian, plugin) {
         tr.createEl('td', { text: r.status === 'free' ? '免费 / 未计费' : r.status === 'unpriced' ? '未计价' : yuan(r.cost) });
         tr.createEl('td', { text: r.item ? String(r.item).slice(0, 18) : '—' });
       }
-      if (sum.recent_limit && (sum.recent || []).length >= sum.recent_limit) callsBody.createDiv({ cls: 'setting-item-description', text: `只列最近 ${sum.recent_limit} 次；更早的在 _archive/usage/ 的账本里（一行一次调用）。` });
+      if (sum.recent_limit && (sum.recent || []).length >= sum.recent_limit) {
+        const usageDir = typeof plugin.archiveRel === 'function' ? plugin.archiveRel('usage/') : archiveLayout.archivePath(plugin.archiveDir, 'usage/');
+        callsBody.createDiv({ cls: 'setting-item-description', text: `只列最近 ${sum.recent_limit} 次；更早的在 ${usageDir} 的账本里（一行一次调用）。` });
+      }
     }
     function paintBody() {
       if (!alive || !data) return;

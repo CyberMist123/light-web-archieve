@@ -23,8 +23,8 @@ if (pane) pane.classList.add('lb-chatpage');
 const provider = LB.provider;
 // A11：手机上（插件是桌面专用）或插件没启用 → 只读：排版照常、跳转可用、绝不写盘
 const readOnly = !provider() || !!LB.mobile;
-const SESSION_PATH = lbPath('_archive/chat-session.json');
-const ARCHIVE_PATH = lbPath('_archive/chat-archive.json');
+const SESSION_PATH = LB.arcPath('chat-session.json');
+const ARCHIVE_PATH = LB.arcPath('chat-archive.json');
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const pageId = uid();
 // 轮次稳定 id（A1）：旧会话没有 id 的这里补上，第一次写盘时带进文件
@@ -59,7 +59,7 @@ session.excluded = idList(session.excluded);
 session.pinned = idList(session.pinned);
 // 1015 她定：默认每问重新搜（'search'）；她点「改为在当前来源追问」才 'sources'（这一段对话里记住，followPicked 标明是她点的）。
 // 页面偏好（_archive/chat-prefs.json，跨对话）：follow = 新对话的默认（缺省 'search'）；keepThread = 新问题接着这段问（缺省 false = 每问开新对话，上一段已自动进历史）
-const PREFS_PATH = lbPath('_archive/chat-prefs.json');
+const PREFS_PATH = LB.arcPath('chat-prefs.json');
 let prefs = { follow: 'search', keepThread: false, report: false };
 try { const raw = JSON.parse(await app.vault.adapter.read(PREFS_PATH)); prefs = { follow: raw.follow === 'sources' ? 'sources' : 'search', keepThread: !!raw.keepThread, report: !!raw.report, zoom: Number(raw.zoom) || 1 }; } catch {}
 // 读进来的会话（文件 / 历史 / 别页写的）统一过它：她没点过开关的一律按偏好默认
@@ -72,7 +72,7 @@ archive.entries = Array.isArray(archive.entries) ? archive.entries : [];
 session.id = typeof session.id === 'string' && session.id ? session.id : uid();
 session.startedAt = session.startedAt || session.turns.find(t => t.askedAt)?.askedAt || new Date().toISOString();
 session.private = !!session.private;
-const HISTORY_DIR = lbPath('_archive/chat-history');
+const HISTORY_DIR = LB.arcPath('chat-history');
 const HISTORY_INDEX = HISTORY_DIR + '/index.json';
 const historyFile = id => `${HISTORY_DIR}/${String(id).replace(/[^\w-]/g, '')}.json`;
 const histOf = h => (h && Array.isArray(h.conversations) ? { conversations: h.conversations.filter(c => c && typeof c.id === 'string') } : null);
@@ -458,9 +458,9 @@ async function locateInReader(src, ranked, gen, before, context = '') {
   const done = async (ok, why) => {
     if (!live()) return false;
     Object.assign(log, { ok, why });
-    try { await app.vault.adapter.write(lbPath('_archive/locate-last.json'), JSON.stringify(log, null, 1)); } catch {}
+    try { await app.vault.adapter.write(LB.arcPath('locate-last.json'), JSON.stringify(log, null, 1)); } catch {}
     try {   // 最近 30 次定位（排障用；locate-last 只留最后一次，她一轮点好几处时看不全）
-      const hp = lbPath('_archive/locate-history.json'); let hist = [];
+      const hp = LB.arcPath('locate-history.json'); let hist = [];
       try { hist = JSON.parse(await app.vault.adapter.read(hp)); } catch {}
       hist = [...(Array.isArray(hist) ? hist : []), log].slice(-30);
       await app.vault.adapter.write(hp, JSON.stringify(hist, null, 1));
@@ -1596,8 +1596,27 @@ autosize();
 
 // ── 渲染 ──
 // markdown 一律走 renderScoped：插件 renderMarkdownScoped（返回 dispose）> 老插件 renderMarkdownInto > 没插件时 Dataview 的 dv.el（A11）。
-// 回答里的 ![[_archive/…]] 先补挂载前缀（A14）：仓被挂进别的库的子目录时链接也解析到对的文件；仓根为空时不变
-const fixEmbeds = md => String(md ?? '').replace(/!\[\[_archive\//g, '![[' + lbPath('_archive/'));
+// 回答里的 ![[<归档>/…]]：补挂载前缀 + 归档根换算；隐藏布局下 ![[._archive/...]] 不在 Obsidian 索引里，
+// 转为真正的 <img src="getResourcePath(...)">（保留懒加载与原图路径供右键菜单 / 灯箱）
+const fixEmbeds = md => String(md ?? '').replace(/!\[\[([^\]]+)\]\]/g, (whole, inner) => {
+  const bar = String(inner).indexOf('|');
+  const rawTarget = (bar < 0 ? inner : inner.slice(0, bar)).trim();
+  const alias = bar < 0 ? null : inner.slice(bar + 1);
+  const rebased = LB.rebaseArchivePath ? LB.rebaseArchivePath(rawTarget) : rawTarget;
+  if (!LB.isArchivePath || !LB.isArchivePath(rebased)) return whole;
+  const full = lbPath(rebased);
+  if (LB.layout === 'hidden' && app?.vault?.adapter?.getResourcePath) {
+    try {
+      const url = app.vault.adapter.getResourcePath(full);
+      if (url) {
+        const alt = String(alias || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+        const safeUrl = String(url).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+        return `<img class="lbchat-embed-img" src="${safeUrl}" alt="${alt}" loading="lazy">`;
+      }
+    } catch {}
+  }
+  return '![[' + full + (alias != null ? '|' + alias : '') + ']]';
+});
 async function renderScoped(md, el) {
   md = fixEmbeds(md);
   const p = provider();
@@ -3507,8 +3526,9 @@ async function boardLocate(src, it) {
   for (let i = 0; i < 25 && !box.querySelector('.lb-note, .lb-body'); i++) await new Promise(r => setTimeout(r, 80));
   const cands = [...box.querySelectorAll('.lb-body p, .lb-comment-text')].map(el => ({ el, text: el.textContent || '' }));
   try {
-    const id = String(src.id || '').replace(/^xhs-/, '');
-    const md = id ? await app.vault.adapter.read(lbPath(`_archive/xiaohongshu/${id}/derived/agent.md`)) : '';
+    const id = String(src.id || '').replace(/^(?:xhs|bili)-/, '');
+    const agRel = src.agent_md ? lbPath(LB.rebaseArchivePath(src.agent_md)) : (id ? LB.arcPath(`xiaohongshu/${id}/derived/agent.md`) : '');
+    const md = agRel ? await app.vault.adapter.read(agRel) : '';
     const imgs = [...box.querySelectorAll('.lb-slide img')];
     for (const b of md.split(/\n(?=### 第\d+张（)/)) {
       const m = /^### 第(\d+)张（[^·）]*·\s*([^）\s]+)）/.exec(b);

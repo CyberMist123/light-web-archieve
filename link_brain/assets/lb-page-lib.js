@@ -144,7 +144,7 @@ function lbPageLib(dv, app, role) {
           const lt = (G.__lbLongTasks || []).filter(x => x.start >= (leafAt || started) - 50 && x.start <= now);
           const line = JSON.stringify({ at: new Date().toISOString(), role, leaf_to_start: leafAt ? Math.round(started - leafAt) : null,
             marks, long_tasks: lt.length, long_ms: Math.round(lt.reduce((a, x) => a + x.dur, 0)), long_max: Math.round(Math.max(0, ...lt.map(x => x.dur))) });
-          const ad = app?.vault?.adapter, f = path('_archive/perf-log.jsonl');
+          const ad = app?.vault?.adapter, f = arcPath('perf-log.jsonl');
           const NL = String.fromCharCode(10); if (ad?.append) ad.append(f, line + NL).catch?.(() => ad.write?.(f, line + NL));
         } catch {}
       }, 1500);
@@ -158,22 +158,55 @@ function lbPageLib(dv, app, role) {
     return ms;
   }
 
-  // 仓根：从本页往上第一个带 _archive 的目录（这个仓可能被挂进别的库的子目录）
-  const root = (() => {
-    try {
-      let d = (dv.current && dv.current()?.file?.folder) || '';
-      while (d && !app.vault.getAbstractFileByPath(d + '/_archive')) d = d.includes('/') ? d.slice(0, d.lastIndexOf('/')) : '';
-      return d;
-    } catch { return ''; }
-  })();
-  const path = p => (p && root ? `${root}/${p}` : p);
-
   const PID = 'link-brain-actions';
   // 手机（X3）：页面只读；需要插件的按钮点了只说这一句
   const mobile = !!(app && app.isMobile);
   // 1102：同一个插件手机上也装（只负责显示 lb-page 页面），但手机上它没有导入 / 同步 / 问 AI 这些本事——
   // 所以手机上 provider() 一律当「没有插件」（null），页面走的还是原来那条手机只读路（按钮不画，或 LB.need / LB.ensure 说 MOBILE_ONLY_TEXT）
   const provider = () => (mobile ? null : app?.plugins?.plugins?.[PID]);
+
+  // 1202：页面脚本唯一的归档根与布局函数（优先取 page-host / page-bootstrap 经 adapter.exists 算好的 dv.__lb*，
+  // 其次取桌面插件的 archiveDir；单测假环境退回同步探测）。所有页面脚本经 LB.arc / LB.arcPath 取归档路径。
+  const _ARC_VIS = '_archive', _ARC_HID = '._archive', _TRASH_VIS = '_trash', _TRASH_HID = '._trash';
+  const _rawPlugin = () => app?.plugins?.plugins?.[PID] || null;
+  const _loc = (() => {
+    const p = _rawPlugin();
+    const hasDvRoot = dv && typeof dv.__lbRoot === 'string';
+    const archiveDir = (dv && dv.__lbArchiveDir) || (p && p.archiveDir) || _ARC_VIS;
+    const trashDir = (dv && dv.__lbTrashDir) || (p && p.trashDir) || (archiveDir === _ARC_HID ? _TRASH_HID : _TRASH_VIS);
+    const layout = (dv && dv.__lbLayout) || (p && p.archiveLayout) || (archiveDir === _ARC_HID ? 'hidden' : 'visible');
+    if (hasDvRoot) return { root: dv.__lbRoot, archiveDir, trashDir, layout };
+    if (p && typeof p.lbRoot === 'string') return { root: p.lbRoot, archiveDir, trashDir, layout };
+    try {
+      let d = (dv.current && dv.current()?.file?.folder) || '';
+      while (d && !app.vault.getAbstractFileByPath(d + '/' + archiveDir) && !app.vault.getAbstractFileByPath(d + '/' + _ARC_VIS)) {
+        d = d.includes('/') ? d.slice(0, d.lastIndexOf('/')) : '';
+      }
+      return { root: d, archiveDir, trashDir, layout };
+    } catch { return { root: '', archiveDir, trashDir, layout }; }
+  })();
+  const root = _loc.root, archiveDir = _loc.archiveDir, trashDir = _loc.trashDir, layout = _loc.layout;
+  const path = p => (p && root ? `${root}/${p}` : p);
+  const arc = sub => {
+    const s = String(sub || '').replace(/\\/g, '/').replace(/^\/+/, '');
+    if (!s) return archiveDir;
+    const i = s.indexOf('/'), head = i < 0 ? s : s.slice(0, i);
+    if (head === _ARC_VIS || head === _ARC_HID) { const tail = i < 0 ? '' : s.slice(i + 1); return tail ? `${archiveDir}/${tail}` : archiveDir; }
+    return `${archiveDir}/${s}`;
+  };
+  const arcPath = sub => path(arc(sub));
+  const rebaseArchivePath = rel => {
+    const s = String(rel || '').replace(/\\/g, '/');
+    if (!s) return s;
+    const i = s.indexOf('/'), head = i < 0 ? s : s.slice(0, i), tail = i < 0 ? '' : s.slice(i);
+    if (head === _ARC_VIS || head === _ARC_HID) return archiveDir + tail;
+    if (head === _TRASH_VIS || head === _TRASH_HID) return trashDir + tail;
+    return s;
+  };
+  const isArchivePath = rel => {
+    const head = String(rel || '').replace(/\\/g, '/').replace(/^\/+/, '').split('/', 1)[0];
+    return head === _ARC_VIS || head === _ARC_HID || head === _TRASH_VIS || head === _TRASH_HID;
+  };
   const MOBILE_ONLY_TEXT = '手机上只能看：导入、同步、问 AI、收藏要在电脑上用';
   // 插件方法不在（刚部署了新 main.js、旧实例还在内存里）就重载一次插件；正在跑同步 / 导入时不重载，免得打断它
   // 手机上直接说只读（不去 enablePlugin）；插件忙时用插件统一的占用句（busyText）
@@ -224,17 +257,28 @@ function lbPageLib(dv, app, role) {
   const focusState = mkState(KEY + ':focus');
 
   // ── 数据版本（§5.1）+ 解析缓存（§5.2） ──
-  const DATA = '_archive/catalog-data.json';
+  const DATA = arc('catalog-data.json');
   const fmt = st => (st && st.mtime ? `${st.mtime}:${st.size}` : null);
+  const verCache = (G.__lbVerCache = G.__lbVerCache || {});
   // 版本看哪个文件：默认 catalog-data（仓根相对）；批注块传 {abs: notePath}（已经是库内完整路径）
-  const where = rel => (rel && typeof rel === 'object' ? rel.abs : path(rel));
-  // 同步版：Obsidian 文件索引里的 stat，不等 IO；Dataview 清空容器后马上挂回旧 DOM，中间不让出一帧（不闪、不丢滚动）
+  const where = rel => (rel && typeof rel === 'object' ? rel.abs : path(rebaseArchivePath(rel)));
+  // 同步版：可见布局取 Obsidian 文件索引 stat；隐藏布局（getAbstractFileByPath 为 null）退回上次 adapter.stat 读到的磁盘版本，
+  // 绝不把 null 当「内容没变」（GPT §3.1）
   function versionSync(rel = DATA) {
-    try { return fmt(app.vault.getAbstractFileByPath(where(rel))?.stat); } catch { return null; }
+    const full = where(rel);
+    try {
+      const v = fmt(app.vault.getAbstractFileByPath(full)?.stat);
+      if (v) { verCache[full] = v; return v; }
+    } catch {}
+    return verCache[full] || null;
   }
-  // 磁盘版：以它为准（索引里的 stat 可能晚一拍）
+  // 磁盘版：以 adapter.stat 为准（索引里的 stat 可能晚一拍，点号目录更不在索引里）
   async function version(rel = DATA) {
-    try { const st = await app.vault.adapter.stat?.(where(rel)); if (st) return fmt(st); } catch {}
+    const full = where(rel);
+    try {
+      const st = await app.vault.adapter.stat?.(full);
+      if (st) { const v = fmt(st); if (v) { verCache[full] = v; return v; } }
+    } catch {}
     return versionSync(rel);
   }
   const data = {
@@ -693,7 +737,7 @@ function lbPageLib(dv, app, role) {
 
   // ── 1026 作者：目录页和问收藏的大标题是同一份——文字（插件设置 catalogTitle，空 = Collections）、随包字体、样式都只在这里，
   // 两页都调它，免得一边改了另一边不同步。字体文件由 catalog.py 重建时拷进 _archive/fonts/（离线可用，文件不在退回系统衬线）。
-  const BRAND_FONTS = { cinzel: '_archive/fonts/Cinzel-latin-variable.woff2', cormorant: '_archive/fonts/CormorantGaramond-Italic-latin-variable.woff2' };
+  const BRAND_FONTS = { cinzel: arc('fonts/Cinzel-latin-variable.woff2'), cormorant: arc('fonts/CormorantGaramond-Italic-latin-variable.woff2') };
   const BRAND_FONT_STACK = '"LB Cinzel","Cinzel","Trajan Pro","Times New Roman",serif';
   const brandTitleText = () => String(provider()?.settings?.catalogTitle || '').trim() || 'Collections';
   // 1027b「LB CJK Upright」：本机的衬线中文，只管中文码段、自己声明成 italic——斜体数字里混着的中文（「0 篇」「人民币估算」）
@@ -852,9 +896,46 @@ ${engrSel}::after{content:attr(data-text);position:absolute;left:0;top:0;color:t
     app.workspace.openLinkText(full, '', newTab);
     return true;
   }
+  // 1202：后台状态文件变更订阅（桌面走插件 dataWatcher 的 link-brain:data-changed；单测假环境 / 手机退回 vault.on）
+  function onDataChanged(paths, fn, { watch = false } = {}) {
+    const list = (Array.isArray(paths) ? paths : [paths]).filter(Boolean);
+    const set = new Set(list);
+    const p = provider();
+    const disposers = [];
+    if (watch && p && typeof p.watchDataFile === 'function') {
+      for (const full of set) disposers.push(p.watchDataFile(full));
+    }
+    if (app?.workspace?.on) {
+      const ref = app.workspace.on('link-brain:data-changed', (changedPath, info) => {
+        if (changedPath && info && info.mtime) verCache[changedPath] = `${info.mtime}:${info.size || 0}`;
+        else if (changedPath) delete verCache[changedPath];
+        if (set.has(changedPath)) fn(changedPath, info);
+      });
+      disposers.push(() => { try { app.workspace.offref?.(ref); } catch {} });
+    }
+    if (!(p && p.dataWatcher) && app?.vault?.on) {
+      const onV = f => { if (f && set.has(f.path)) fn(f.path, f.stat || null); };
+      for (const ev of ['modify', 'create']) {
+        const ref = app.vault.on(ev, onV);
+        disposers.push(() => { try { app.vault.offref?.(ref); } catch {} });
+      }
+    }
+    const off = () => { for (const d of disposers.splice(0)) { try { d(); } catch {} } };
+    onUnload(off);
+    return off;
+  }
+  function openAgent(rel, opts = {}) {
+    const target = toVaultPath(rebaseArchivePath(rel), opts.rawPath);
+    const p = provider();
+    if (p && typeof p.openAgentView === 'function') return p.openAgentView(target, opts);
+    say('需要启用 Link Brain 插件才能查看机读版', { kind: 'warn' });
+    return false;
+  }
   function openNote(rel, { newTab = false, useOtherPane = false, openState, onLeave, rawPath = false } = {}) {
     const full = toVaultPath(rel, rawPath);
     if (!full || !app?.workspace) return false;
+    // 1202：agent.md 一律走只读机读版视图，绝不对隐藏路径调 openLinkText 以免误建空文件
+    if (/\/derived\/agent\.md$/i.test(full)) return openAgent(full, { newTab, rawPath: true });
     const openOther = f => {
       if (newTab || !useOtherPane) return false;
       const leaf = otherPane();
@@ -899,7 +980,8 @@ ${engrSel}::after{content:attr(data-text);position:absolute;left:0;top:0;color:t
       return false;
     })().catch(err => { say('没打开：' + (err?.message || err), { kind: 'error' }); return false; });
   }
-  return { root, path, provider, ensure, state, data, keep, rekeep, reuseDom, listen, onUnload, scroller, restoreScroll, onScroll, t, mark, role, otherPane, resolveFile, openNote, get container() { return container; },
+  return { root, archiveDir, trashDir, layout, path, arc, arcPath, rebaseArchivePath, isArchivePath, onDataChanged, openAgent,
+    provider, ensure, state, data, keep, rekeep, reuseDom, listen, onUnload, scroller, restoreScroll, onScroll, t, mark, role, otherPane, resolveFile, openNote, get container() { return container; },
     brandTitleText, brandFontCss, brandCss, brandTitle, BRAND_FONT_STACK, spaceSwitch, portalInfo, openPortal, portalJump, siteHeaderCss,
     // 1027 样式集（CONVENTIONS「样式集」）
     applyTheme, themeVars: lbThemeVars, TOKENS_CSS: LB_SHARED_CSS.slice(0, LB_SHARED_CSS.indexOf('/* lb-tokens:end */') + 19).trim(),

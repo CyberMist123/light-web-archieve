@@ -4,7 +4,7 @@
 const LB = lbPageLib(dv, app, 'trash');
 if (await LB.reuseDom()) return;
 const root = dv.container;
-const TRASH = '_archive/trash-data.json';
+const TRASH = LB.arc('trash-data.json');
 { const pane = root.closest && root.closest('.markdown-preview-view, .markdown-source-view'); if (pane) pane.classList.add('lb-trashpage'); }
 LB.style('lb-trash-style', `
 .lb-trashpage .markdown-preview-sizer,.lb-trashpage .markdown-preview-section,.lb-trashpage .cm-sizer,.lb-trashpage .cm-contentContainer,.lb-trashpage .cm-content,.lb-trashpage .block-language-dataviewjs{width:100%!important;max-width:none!important;}
@@ -75,7 +75,7 @@ const nav = head.createEl('nav', { cls: 'lb-page-nav' });
 nav.createEl('button', { text: '浏览收藏' }).onclick = () => LB.openPage('catalog');
 nav.createEl('button', { text: '问收藏' }).onclick = () => LB.openPage('chat');
 nav.createEl('button', { text: 'WIKI' }).onclick = () => LB.openPage('wiki');
-head.createEl('p', { cls: 'lbt-note', text: LB.mobile ? LB.MOBILE_ONLY_TEXT : '在这里彻底删除的收藏不会再同步。建议在「设置 → 文件与链接 → 排除的文件」加 _trash' });
+head.createEl('p', { cls: 'lbt-note', text: LB.mobile ? LB.MOBILE_ONLY_TEXT : (LB.layout === 'hidden' ? '在这里彻底删除的收藏不会再同步。回收站文件已位于隐藏目录，不会进入搜索索引。' : `在这里彻底删除的收藏不会再同步。建议在「设置 → 文件与链接 → 排除的文件」加 ${LB.trashDir}`) });
 const recsBox = wrap.createEl('div', { cls: 'lbt-recs' }); recsBox.hidden = true;
 const list =wrap.createEl('div', { cls: 'lbt-list' });
 let busy = false;

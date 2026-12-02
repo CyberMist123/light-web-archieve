@@ -5,6 +5,7 @@
 // 插件 onload 里 require(...)(obsidian, plugin).attach()，实例在 plugin.imageActions；deps 可注入（测试）。
 'use strict';
 
+const archiveLayout = require('./archive-layout.js');
 const SELECTOR = '.xhs-note .lb-carousel .lb-slide img, .xhs-note img.lb-comment-image, .lb-lightbox img, .lbchat-answer img, .lbchat .lbchat-md img';
 const MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', avif: 'image/avif', gif: 'image/gif', heic: 'image/heic', heif: 'image/heif' };
 
@@ -35,16 +36,13 @@ module.exports = (obsidian, plugin, deps = {}) => {
   // <img src> → {file: 原图绝对路径, show: 在文件夹中显示用的路径, copyFrom: 复制用（heic 用预览 png）, objDir, rel, ext} | null
   function resolveImageFile(src) {
     if (!src || /^(data|blob):/i.test(src)) return null;
-    let u;
-    try { u = new URL(src); } catch { return null; }
-    let p;
-    try { p = decodeURIComponent(u.pathname); } catch { return null; }
-    const i = p.indexOf('/_archive/');
-    if (i < 0) return null;
-    const rel = '_archive/' + p.slice(i + '/_archive/'.length);
+    try { new URL(src); } catch { return null; }
+    const info = archiveLayout.extractArchiveRel(src);
+    if (!info) return null;
+    const rel = info.rel;
     const segs = rel.split('/');
-    if (segs.some(s => s === '..' || s === '.') || segs.length < 4) return null;
-    const root = path.normalize(path.join(basePath(), lb('_archive')));
+    if (segs.length < 4) return null;
+    const root = path.normalize(path.join(basePath(), lb(info.archiveDir)));
     let abs = path.normalize(path.join(basePath(), lb(rel)));
     if (!abs.startsWith(root + path.sep)) return null;
     const objDir = path.join(root, segs[1], segs[2]);

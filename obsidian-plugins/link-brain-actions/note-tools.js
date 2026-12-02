@@ -8,6 +8,7 @@
 // 插件 onload 里 require(...)(obsidian, plugin).attach()，实例在 plugin.noteTools。
 'use strict';
 
+const archiveLayout = require('./archive-layout.js');
 const VIS_DIRS = ['Web/Xiaohongshu/', 'Web/Bilibili/'];
 const inVisDir = rel => VIS_DIRS.some(d => String(rel || '').startsWith(d));
 const CONTENT_START = '<!-- link-brain:content:start -->';
@@ -55,7 +56,7 @@ function unknownPageBlocks(text) {
   for (const b of String(text || '').match(ANY_FENCE_RE) || []) {
     const lang = b.slice(3, b.search(/\r?\n/)).trim().split(/\s+/)[0].toLowerCase();
     if (!lang || KNOWN_PAGE_BLOCKS.includes(lang)) continue;
-    if (/annotate-view\.js|_archive\/|\b[\w-]+-page\.js\b/.test(b) && !out.includes(lang)) out.push(lang);
+    if ((/annotate-view\.js|\b[\w-]+-page\.js\b/.test(b) || archiveLayout.hasArchiveToken(b)) && !out.includes(lang)) out.push(lang);
   }
   return out;
 }
@@ -118,7 +119,8 @@ module.exports = (obsidian, plugin, deps = {}) => {
     const i = String(itemId).indexOf('-');
     if (i <= 0) return null;
     const pre = itemId.slice(0, i), sid = itemId.slice(i + 1);
-    return `_archive/${SOURCE_OF_PREFIX[pre] || pre}/${sid}`;
+    const sub = `${SOURCE_OF_PREFIX[pre] || pre}/${sid}`;
+    return typeof plugin.archiveRel === 'function' ? plugin.archiveRel(sub) : archiveLayout.archivePath(plugin.archiveDir, sub);
   }
   function hasSnapshots(info) {
     const rel = info && objectRelOf(info.itemId);
@@ -429,7 +431,9 @@ module.exports = (obsidian, plugin, deps = {}) => {
     const live = plugin.catalogCache && plugin.catalogCache.data && Array.isArray(plugin.catalogCache.data.items) ? plugin.catalogCache.data.items : null;
     if (live) return live;
     if (partsCache && Date.now() - partsCache.at < 30000) return partsCache.items;
-    const rel = plugin.lbPath ? plugin.lbPath('_archive/catalog-data.json') : '_archive/catalog-data.json';
+    const rel = typeof plugin.archivePath === 'function'
+      ? plugin.archivePath('catalog-data.json')
+      : (plugin.lbPath ? plugin.lbPath(archiveLayout.archivePath(plugin.archiveDir, 'catalog-data.json')) : archiveLayout.archivePath(plugin.archiveDir, 'catalog-data.json'));
     const items = (JSON.parse(await app().vault.adapter.read(rel)) || {}).items || [];
     partsCache = { at: Date.now(), items };
     return items;

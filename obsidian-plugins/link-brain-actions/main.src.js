@@ -46,6 +46,9 @@ const LB_MODULES = {
   backendInstall: () => require("./backend-install.js"),
   problemsUI: () => require("./problems-ui.js"),
   reportUI: () => require("./report-ui.js"),
+  archiveLayout: () => require("./archive-layout.js"),
+  hiddenMedia: () => require("./hidden-media.js"),
+  dataWatcher: () => require("./data-watcher.js"),
 };
 function pageHostFactory() { return LB_MODULES.pageHost(); }
 // note.css 的文本：构建时 esbuild 用 text loader 打进 main.js；直接跑 main.src.js（node 单测）时 require 不了 .css，退回读同目录文件
@@ -263,7 +266,7 @@ const PAGE_FORMATS = ["lb-page", "dataviewjs"];
 // 1116：「Wiki：打开今天的日记」命令 id（完整 id = 插件 id + ':' + 它；settings-v6.js 的改键行用同一个）和默认快捷键
 const WIKI_DIARY_CMD = 'wiki-today-diary';
 const WIKI_DIARY_KEYS = [{ modifiers: ['Mod', 'Shift'], key: 'D' }];
-const hasLegacyPageBlock = text => /```dataviewjs\r?\n(?:(?!```)[\s\S])*?(?:_archive\/|annotate-view\.js)/.test(String(text || ""));
+const hasLegacyPageBlock = text => LB_MODULES.archiveLayout().isLegacyDataviewBlock(text);
 
 // AI 接口配置的默认值。**必须和 link_brain/ai_config.py 的 DEFAULTS 对齐**（改一处改两处）。
 // Owner 2026-09-16 授权在此配置各接口 endpoint/model/key；凭据只落本插件 data.json
@@ -904,23 +907,33 @@ class LinkBrainActions extends Plugin {
     const refreshTask = async () => {
       const { raw, sum, fill } = await this.readSyncFiles();
       this.externalSync = mergeSyncStatus(raw, sum);
-      this.commentFill = fill;   // 1009：后台补评论的进度（_archive/comments-fill-status.json）
+      this.commentFill = fill;   // 1009：后台补评论的进度（comments-fill-status.json）
       this.taskChanged();
     };
-    if (this.app.vault.on) for (const event of ['modify', 'create']) this.registerEvent(this.app.vault.on(event, file => {
-      if (['_archive/sync-status.json', '_archive/problems-summary.json', '_archive/comments-fill-status.json'].some(name => file?.path === this.lbPath(name))) refreshTask().catch(console.error);
-    }));
     this._readyPromise = (async () => {
       { const raw = await this.loadData(); this.snapDisk(raw); this.settings = mergeSettings(raw); this.watchSettingsFile(); }
       // 1008 Owner：「开始」页选了轻量版 = 不跑 AI 概要 / 识图、也不报它们的失败（后端 providers 按 setup.selected 门禁）。
       // 老用户以前 selected 可能停在轻量版、却早已配好 key 在用——第一次升级时把已配好的 AI 组件勾回去，之后以「开始」页的选择为准。
       try { if (await this.syncSetupSelectionWithAI()) await this.saveSettings(); } catch (e) { console.error('[lb] 功能选择没对齐', e); }
       try { if (this.declarePageFormats()) await this.saveSettings(); } catch (e) { console.error('[lb] 页面块写法没告诉后端', e); }
-      // 收藏库位置 + 后端（第 5 批 B2）：收藏库可能被 junction 挂进别的库的子目录——先找库里哪层带 _archive（或首次引导选的子文件夹），
+      // 收藏库位置 + 后端（第 5 批 B2）：收藏库可能被 junction 挂进别的库的子目录——先找库里哪层带归档目录（或首次引导选的子文件夹），
       // 再解 junction 拿真路径；它的上一级是 LWA 仓库就照旧 python -m link_brain（作者本机），否则用设置里的后端命令。
       await this.locateCollection();
     })();
     await this._readyPromise;
+    try { this.hiddenMedia = LB_MODULES.hiddenMedia()(obsidian, this); this.hiddenMedia.attach(); } catch (e) { console.error('[lb] 隐藏媒体加载没挂上', e); }
+    try { this.dataWatcher = LB_MODULES.dataWatcher()(this); this.dataWatcher.start(); } catch (e) { console.error('[lb] 后台数据文件轮询没挂上', e); }
+    this.register(this.onDataChanged([
+      this.archivePath('sync-status.json'),
+      this.archivePath('problems-summary.json'),
+      this.archivePath('comments-fill-status.json'),
+    ], () => refreshTask().catch(console.error)));
+    if (this.layoutConflict) {
+      this.taskChanged();
+      this.notify('发现归档目录冲突（同时存在两套归档目录），所有写入已暂停。请打开问题列表查看处理步骤。', {
+        kind: 'error', ms: 0, actions: [{ label: '查看问题', run: () => this.openProblems() }],
+      });
+    }
     refreshTask().catch(console.error);
     try { this.remoteUI = LB_MODULES.remoteUI()(obsidian, this); await this.remoteUI.attach(); } catch (e) { console.error('[lb] 远程阅读设置没加载上', e); }   // 第 6 批：远程阅读（MCP）
     // 第 5 批 B2：原「Link Brain Native Media Nav」插件并进来（图片 ←/→、滚轮翻页、点图放大、钉住媒体、视频倍速）
@@ -1332,16 +1345,67 @@ class LinkBrainActions extends Plugin {
       managed: exists(mp.exe) ? mp : null,
     });
     this.repoRoot = this.backend.mode === 'repo' ? this.backend.cwd : null;
+    const layoutMod = this.archiveLayoutMod();
+    const det = await layoutMod.detectLayout(this.app.vault.adapter, this.lbRoot);
+    this.archiveLayout = det.layout;
+    this.archiveDir = det.archiveDir;
+    this.trashDir = det.trashDir;
+    this.layoutConflict = det.layout === layoutMod.CONFLICT;
+    try { this.hiddenMedia?.syncLayout?.(); } catch {}
+    if (this.dataWatcher && this.dataWatcher.running) {
+      try { this.dataWatcher.stop(); this.dataWatcher.start(); } catch {}
+    }
     return this.backend;
+  }
+  archiveLayoutMod() { return this._archiveLayoutMod || (this._archiveLayoutMod = LB_MODULES.archiveLayout()); }
+  archiveDirName() { return this.archiveDir || this.archiveLayoutMod().defaultDir(); }
+  trashDirName() { return this.trashDir || this.archiveLayoutMod().defaultTrashDir(); }
+  archiveRel(sub = '') { return this.archiveLayoutMod().archivePath(this.archiveDirName(), sub); }
+  archivePath(sub = '') { return this.lbPath(this.archiveRel(sub)); }
+  trashRel(sub = '') { return this.archiveLayoutMod().trashPath(this.trashDirName(), sub); }
+  trashPath(sub = '') { return this.lbPath(this.trashRel(sub)); }
+  rebaseArchivePath(rel) { return this.archiveLayoutMod().rebaseArchivePath(rel, this.archiveDirName(), this.trashDirName()); }
+  watchDataFile(fullPath) { return this.dataWatcher ? this.dataWatcher.watch(fullPath) : () => {}; }
+  onDataChanged(paths, fn, { watch = false, debounceMs = 0 } = {}) {
+    const list = (Array.isArray(paths) ? paths : [paths]).map(p => String(p || '').replace(/\\/g, '/').replace(/^\/+/, '')).filter(Boolean);
+    const set = new Set(list);
+    if (!set.size || typeof fn !== 'function') return () => {};
+    let timer = null, alive = true;
+    const fire = (p, info) => {
+      if (!alive || !set.has(p)) return;
+      if (debounceMs > 0) {
+        clearTimeout(timer);
+        timer = setTimeout(() => { if (alive) fn(p, info); }, debounceMs);
+      } else {
+        fn(p, info);
+      }
+    };
+    const stops = [];
+    const ws = this.app?.workspace;
+    if (ws && typeof ws.on === 'function') {
+      const ref = ws.on('link-brain:data-changed', fire);
+      stops.push(() => { try { ws.offref(ref); } catch {} });
+    }
+    if (watch && this.dataWatcher && typeof this.dataWatcher.watch === 'function') {
+      for (const p of set) stops.push(this.dataWatcher.watch(p));
+    }
+    // 仅在未挂 dataWatcher 时退回 vault.on（兼容旧单测里的简化桩对象）
+    if (!this.dataWatcher && this.app?.vault && typeof this.app.vault.on === 'function') {
+      const onF = f => { const p = f?.path; if (p && set.has(p)) fire(p, { path: p }); };
+      for (const ev of ['modify', 'create']) {
+        const ref = this.app.vault.on(ev, onF);
+        stops.push(() => { try { this.app.vault.offref(ref); } catch {} });
+      }
+    }
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+      for (const s of stops) { try { s(); } catch {} }
+    };
   }
   // lwa 仓根在本库里的相对前缀：独立打开收藏库时是 ''，作为子文件夹放进大库时是子目录名。
   async findArchiveRoot() {
-    const a = this.app.vault.adapter;
-    try {
-      if (await a.exists('_archive/catalog-data.json')) return '';
-      for (const d of (await a.list('/')).folders) if (await a.exists(`${d}/_archive/catalog-data.json`)) return d;
-    } catch {}
-    return '';
+    return this.archiveLayoutMod().findCollectionRoot(this.app.vault.adapter);
   }
   lbPath(p) { return this.lbRoot ? `${this.lbRoot}/${p}` : p; }
   async resolveVaultFile(rel) {
@@ -1560,7 +1624,7 @@ class LinkBrainActions extends Plugin {
   // （收藏那段先写了「部分没成功」，后面补评论 / 附件还在跑）。只读文件末尾 64KB（整份 1.5MB+），读不到当没在跑。
   syncRunOpen(now = Date.now()) {
     try {
-      const file = path.join(this.app.vault.adapter.getBasePath(), this.lbPath('_archive/sync-log.jsonl'));
+      const file = path.join(this.app.vault.adapter.getBasePath(), this.archivePath('sync-log.jsonl'));
       const st = fs.statSync(file), key = `${st.mtimeMs}:${st.size}`;
       let last = null;
       if (this._syncLogTail && this._syncLogTail.file === file && this._syncLogTail.key === key) {
@@ -1583,9 +1647,9 @@ class LinkBrainActions extends Plugin {
     } catch { return null; }
   }
   async readSyncFiles() {
-    const read = async p => { try { const v = JSON.parse(await this.app.vault.adapter.read(this.lbPath(p))); return v && typeof v === 'object' ? v : null; } catch { return null; } };
-    const [raw, sum, fill] = await Promise.all([read('_archive/sync-status.json'), read('_archive/problems-summary.json'),
-      read('_archive/comments-fill-status.json')]);
+    const read = async p => { try { const v = JSON.parse(await this.app.vault.adapter.read(this.archivePath(p))); return v && typeof v === 'object' ? v : null; } catch { return null; } };
+    const [raw, sum, fill] = await Promise.all([read('sync-status.json'), read('problems-summary.json'),
+      read('comments-fill-status.json')]);
     return { raw, sum, fill };
   }
   async readSyncStatus() {
@@ -1774,7 +1838,7 @@ class LinkBrainActions extends Plugin {
     const cached = this.catalogCache?.data?.state_registry;
     if (cached) return cached;
     if (!this.registryCache) this.registryCache = (async () => {
-      try { return JSON.parse(await this.app.vault.adapter.read(this.lbPath('_archive/catalog-data.json'))).state_registry || {}; }
+      try { return JSON.parse(await this.app.vault.adapter.read(this.archivePath('catalog-data.json'))).state_registry || {}; }
       catch { return {}; }
     })();
     return this.registryCache;
@@ -1824,17 +1888,13 @@ class LinkBrainActions extends Plugin {
     }
     paint();
     if (!this.scheduleCache) this.getSyncSchedule().then(() => { if (alive) paint(); }).catch(() => {});
-    const vault = this.app.vault;
-    if (vault && typeof vault.on === 'function') {
-      const watched = new Set([this.lbPath('_archive/sync-status.json'), this.lbPath('_archive/problems-summary.json')]);
-      // 同步时两份文件常常前后脚写：攒 300ms 只重画一次
-      const onFile = f => { if (!alive || !watched.has(f?.path)) return; clearTimeout(timer); timer = setTimeout(() => { if (alive) paint(); }, 300); };
-      refs = ['modify', 'create'].map(ev => vault.on(ev, onFile));
-    }
+    const stopWatch = this.onDataChanged([
+      this.archivePath('sync-status.json'),
+      this.archivePath('problems-summary.json'),
+    ], () => { if (alive) paint(); }, { debounceMs: 300 });
     return () => {
       alive = false; clearTimeout(timer);
-      for (const r of refs) { try { vault.offref(r); } catch (e) { console.error('[lb] 同步状态监听没注销上', e); } }
-      refs = [];
+      try { stopWatch(); } catch (e) { console.error('[lb] 同步状态监听没注销上', e); }
     };
   }
 
@@ -2456,17 +2516,17 @@ class LinkBrainActions extends Plugin {
     this.onloadMs = Date.now() - started;
   }
   onunload(){for(const t of this.layoutRecheckTimers||[])clearTimeout(t);this.layoutRecheckTimers=null;if(this.mobileMode){this.unloading=true;try{this.pageHost?.detach?.();}catch{}try{this.mobileStyleEl?.remove();}catch{}return;}this.unloading=true;if(this.syncTick)clearInterval(this.syncTick);clearTimeout(this.capsTimer);clearTimeout(this.onboardTimer);clearTimeout(this.fillTimer);clearTimeout(this.freshTimer);this.catalogCache=null;
-    for(const k of ['noteActions','noteTools','imageActions','playerUI','indexUI','pageHost']){try{this[k]?.detach?.();}catch(e){console.error('[lb] '+k+' 卸载出错',e);}}   // 批次 D 地基：四个挂载点 + 10-10 索引树
-    // 1102：互斥长任务（一键装好 / 同步）的子进程**不杀**——它自己把进度落盘（_archive/setup-run.json、同步记录），
+    for(const k of ['noteActions','noteTools','imageActions','playerUI','indexUI','pageHost','hiddenMedia','dataWatcher']){try{this[k]?.detach?.();}catch(e){console.error('[lb] '+k+' 卸载出错',e);}}   // 批次 D 地基：四个挂载点 + 10-10 索引树 + 1202 隐藏媒体与轮询器
+    // 1102：互斥长任务（一键装好 / 同步）的子进程**不杀**——它自己把进度落盘（setup-run.json、同步记录），
     // stdout 断了会切到 ~/.link-brain/logs 接着写；重开 Obsidian 时设置页按 setup-run.json 续画。只说一句。
-    if(this.runningChild){try{new Notice('安装在后台继续（进度在设置页和 _archive/setup-run.json）');}catch{}}
+    if(this.runningChild){try{new Notice('安装在后台继续（进度在设置页和 ' + this.archiveRel('setup-run.json') + '）');}catch{}}
     const worker=this.answerWorker;if(worker)this.killTree(worker.pid).catch(()=>{}).finally(()=>{try{worker.kill();}catch{}});}
-  // 1102：home-ui「安装程序没有返回结果，详情见日志」的「打开日志」——用系统默认程序开 <收藏库>/_archive/ob-actions.log；
-  // 文件还没有就开 _archive 文件夹。pid 在不在（设置页续画 setup-run.json 用）也放这里，方便单测替换。
+  // 1102：home-ui「安装程序没有返回结果，详情见日志」的「打开日志」——用系统默认程序开 <收藏库>/<归档目录>/ob-actions.log；
+  // 文件还没有就开归档文件夹。pid 在不在（设置页续画 setup-run.json 用）也放这里，方便单测替换。
   openActionLog(){
     try{
       const base=this.app.vault.adapter.getBasePath(), fs=require('fs');
-      const file=path.join(base,this.lbPath('_archive/ob-actions.log')), dir=path.dirname(file);
+      const file=path.join(base,this.archivePath('ob-actions.log')), dir=path.dirname(file);
       fs.mkdirSync(dir,{recursive:true});
       require('electron').shell.openPath(fs.existsSync(file)?file:dir);
       return true;
@@ -2837,7 +2897,7 @@ class LinkBrainActions extends Plugin {
 
   async log(text) {
     const stamp = new Date().toISOString();
-    const rel = this.lbPath("_archive/ob-actions.log");
+    const rel = this.archivePath("ob-actions.log");
     const adapter = this.app.vault.adapter;
     const stat = await adapter.stat(rel);
     if (stat?.size > 1024 * 1024) {
@@ -3151,14 +3211,23 @@ class LinkBrainActions extends Plugin {
     this.taskLabel = this.running || (backendLive ? '装后端' : '') || (resumedLive ? '装好并跑完' : '') || (live ? (external.live ? '同步收藏' : '夜跑同步') : '');
     const fill = this.taskLabel ? null : commentFillLine(this.commentFill);
     if (this.taskStatusEl) {
-      // 1101：开发者选项「同步记录和进度」关着就不显示——1103 起只管外部同步 / 补评论；插件自己在跑的（各处提示都说「底部状态栏」）默认显示
-      const own = !!(this.running || backendLive || resumedLive || this.biliRunning);
-      const bili = this.biliRunning ? `⟳ ${this.biliRunning}${this.biliProgress ? ' · ' + this.biliProgress : ''}` : '';
-      const main = this.taskLabel ? `⟳ ${this.taskLabel}${detail && !this.syncView() ? ' · ' + detail : ''}` : (fill ? fill.text : '');
-      this.taskStatusEl.hidden = !own && (!this.settings?.devSyncLog || (!this.taskLabel && !fill));
-      this.taskStatusEl.setText([main, bili].filter(Boolean).join('   '));
-      this.taskStatusEl.title = this.running ? '点开看同步记录，可停止' : fill ? (fill.title + (fill.human ? '（点开问题入口处理）' : '')) : this.externalTaskText();
-      this.taskStatusEl.onclick = () => (fill && fill.human && !this.taskLabel ? this.openProblems() : this.openSyncLog());
+      if (this.layoutConflict) {
+        this.taskStatusEl.hidden = false;
+        this.taskStatusEl.addClass?.('is-conflict');
+        this.taskStatusEl.setText('⚠ 归档目录冲突');
+        this.taskStatusEl.title = '同时存在可见和隐藏两套归档目录，写入已暂停（点开问题列表查看处理步骤）';
+        this.taskStatusEl.onclick = () => this.openProblems();
+      } else {
+        this.taskStatusEl.removeClass?.('is-conflict');
+        // 1101：开发者选项「同步记录和进度」关着就不显示——1103 起只管外部同步 / 补评论；插件自己在跑的（各处提示都说「底部状态栏」）默认显示
+        const own = !!(this.running || backendLive || resumedLive || this.biliRunning);
+        const bili = this.biliRunning ? `⟳ ${this.biliRunning}${this.biliProgress ? ' · ' + this.biliProgress : ''}` : '';
+        const main = this.taskLabel ? `⟳ ${this.taskLabel}${detail && !this.syncView() ? ' · ' + detail : ''}` : (fill ? fill.text : '');
+        this.taskStatusEl.hidden = !own && (!this.settings?.devSyncLog || (!this.taskLabel && !fill));
+        this.taskStatusEl.setText([main, bili].filter(Boolean).join('   '));
+        this.taskStatusEl.title = this.running ? '点开看同步记录，可停止' : fill ? (fill.title + (fill.human ? '（点开问题入口处理）' : '')) : this.externalTaskText();
+        this.taskStatusEl.onclick = () => (fill && fill.human && !this.taskLabel ? this.openProblems() : this.openSyncLog());
+      }
     }
     this.paintSyncBar();
     for (const callback of this.taskListeners || []) callback({ label: this.taskLabel, detail });

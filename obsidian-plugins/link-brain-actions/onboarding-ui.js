@@ -5,6 +5,7 @@
 // 什么时候自己打开：这个库第一次启用本插件、后端程序找得到、收藏库里还没有 _archive（还没准备好）、没走过引导。作者本机（已有收藏库）不开。
 // 本模块不起进程：一律经 plugin.runPy（CONVENTIONS §1.4）。
 'use strict';
+const archiveLayout = require('./archive-layout.js');
 module.exports = function (obsidian, plugin) {
   const { Notice, Setting } = obsidian;
   const BACKEND_INSTALL = 'uv tool install link-brain';
@@ -25,7 +26,10 @@ module.exports = function (obsidian, plugin) {
   // 1102：后端没找到**也算要引导**（以前返回 false，首次引导整个被跳过）——startup 会先自己把后端装好（backend-install.js）再走首次自动跑。
   async function needsOnboarding() {
     if (plugin.settings?.onboarding?.done) return false;
-    try { if (await plugin.app.vault.adapter.exists(plugin.lbPath('_archive'))) return false; } catch { return false; }
+    try {
+      const det = await archiveLayout.detectLayout(plugin.app.vault.adapter, plugin.lbRoot || '');
+      if (det.hasVisible || det.hasHidden) return false;
+    } catch { return false; }
     return true;
   }
   // 1102：没有后端 → 调插件自己的安装（进度画在设置页顶部「懒人安装」那一块）。返回 ensureBackend 的结果（{ok, code, message}，不抛）

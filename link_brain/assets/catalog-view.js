@@ -44,7 +44,7 @@ const CSS = `
 .lb-catalog :is(.cm-embed-block:has(.block-language-lb-page),.cm-preview-code-block.cm-lang-lb-page):hover{border:0!important;background:transparent!important;box-shadow:none!important;outline:0!important;border-radius:0!important;}
 .lb-catalog :is(.cm-embed-block:has(.block-language-lb-page),.cm-lang-lb-page) .edit-block-button{display:none!important;}
 /* 1021 Collection+ 改版（设计交接包 DESIGN-SPEC §0–3、5、9）：界面只有黑白——文字、选中、细线都用正文色 / 边框色，不用 --interactive-accent；
-   颜色只出现在封面里。令牌映射 Obsidian 变量，深浅色自动跟随。标题 / 数字字体随包（_archive/fonts，@font-face 见 fontFaceCss），离线可用 */
+   颜色只出现在封面里。令牌映射 Obsidian 变量，深浅色自动跟随。标题 / 数字字体随包（归档目录 fonts/，@font-face 见 fontFaceCss），离线可用 */
 .lbc-wrap{--c-bg:var(--background-primary);--c-ink:var(--text-normal);--c-muted:var(--text-muted);--c-faint:var(--text-faint);--c-line:var(--background-modifier-border);--c-soft:var(--background-secondary);
 --f-display:var(--lb-font-title);--f-serif:var(--lb-font-serif);--f-latin:var(--lb-font-num);--f-sans:var(--lb-font-body);
 --r-card:12px;--ctl-h:34px;--shadow-print:5px 5px 0 var(--text-normal);
@@ -1028,7 +1028,7 @@ let idxRaw = null;
 async function loadIndex() {
   let next = null, raw = null;
   try {
-    raw = await app.vault.adapter.read(lbPath('_archive/index-data.json'));
+    raw = await app.vault.adapter.read(LB.arcPath('index-data.json'));
     if (raw === idxRaw && idx) return false;          // 10-11：内容一字没变（同一次改动的第二个通知）：什么都不动
     const v = JSON.parse(raw);
     if (v && Array.isArray(v.nodes) && Array.isArray(v.roots)) next = v;
@@ -1258,14 +1258,14 @@ async function reloadIndex() {
 }
 // 1031：B 站同步是手动的（设置②「B 站同步」→ 后端 `bilibili sync`），状态 / 进度只读这一份（页面里不起 Python）；
 // 形状见 link_brain/sources/bilibili/sync.py 的 _progress / _persist：{state, started_at, finished_at, counts, progress{done,total,at}, stopped, message, ok, code}
-const BILI_LAST = '_archive/bilibili-sync/last-sync.json';
+const BILI_LAST = LB.arc('bilibili-sync/last-sync.json');
 let biliLast = null;
 async function refreshBili() {
   biliLast = await readArchiveJson(BILI_LAST);
   sideApi?.paintPlat();
 }
 async function refreshProblems() {
-  const [raw, sum] = await Promise.all([readArchiveJson('_archive/sync-status.json'), readArchiveJson('_archive/problems-summary.json')]);
+  const [raw, sum] = await Promise.all([readArchiveJson(LB.arc('sync-status.json')), readArchiveJson(LB.arc('problems-summary.json'))]);
   probSummary = sum; syncState = mergeSync(raw, sum);
   // 1031 作者「如果是正在同步，不能说状态失败」：收藏那段先写了「部分没成功」、这一轮（补评论 / 附件）还在跑 → 按同步中显示
   // 1127：manual 同步只有 sync-favorites 自己，不再把已结束/失败的 manual 误盖成「同步中」；多步夜跑收尾时也清掉旧失败文案
@@ -1274,7 +1274,7 @@ async function refreshProblems() {
     syncState = { ...syncState, state: 'running', partialFail: true, progress: '', message: '' };
   }
   // 1023：内容没变的重建不改 catalog-data（不刷屏），「核对过」的时间在 catalog-state.checked_at——判「数据较旧」时一起算
-  try { catalogCheckedAt = (await readArchiveJson('_archive/catalog-state.json'))?.checked_at || null; } catch {}
+  try { catalogCheckedAt = (await readArchiveJson(LB.arc('catalog-state.json')))?.checked_at || null; } catch {}
   paintProblems();
   // 显示「同步中」但插件这头没在跑任务：请 Python 核一次（进程已死就落盘 INTERRUPTED），每次打开页面最多一次
   const p = provider();
@@ -1330,7 +1330,7 @@ async function openUpdated(e) {
   closeMenus();
   const TRIG = { manual: '手动同步', nightly: '夜跑同步', schedule: '定时同步', cli: '命令行同步', retry: '重试', import: '手动导入', repair: '自愈' };
   let rows = [];
-  try { rows = String(await app.vault.adapter.read(lbPath('_archive/sync-log.jsonl'))).split('\n').filter(l => l.trim()).slice(-5).reverse().map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); } catch {}
+  try { rows = String(await app.vault.adapter.read(LB.arcPath('sync-log.jsonl'))).split('\n').filter(l => l.trim()).slice(-5).reverse().map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); } catch {}
   const pop = document.body.createEl('div', { cls: 'lbc-synclog-pop' });
   if (!rows.length) pop.createEl('div', { cls: 'lbc-synclog-empty', text: '还没有同步记录' });
   for (const r of rows) {
@@ -1347,24 +1347,23 @@ updatedBtn.onclick = e => (devLog() ? openUpdated(e) : undefined);
 updatedBtn.classList.toggle('is-plain', !devLog());
 syncing.onclick = e => (devLog() ? openUpdated(e) : undefined);
 possibleLink.onclick = () => scrollToPossible();
-// 文件监听（§5.7）：同步状态 / 问题汇总一变只重画入口这几个字；catalog-data 变了 800ms 防抖后核一次新鲜度（F4）
-if (app.vault.on && dv.component?.registerEvent) {
-  const watched = new Set([lbPath('_archive/sync-status.json'), lbPath('_archive/problems-summary.json')]);
-  const dataPath = lbPath('_archive/catalog-data.json');
-  const idxDataPath = lbPath('_archive/index-data.json');
+// 后台数据变更订阅（1202）：桌面走插件 dataWatcher 的 link-brain:data-changed，兼容隐藏点号目录；单测假环境自动兜底
+{
+  const syncPath = LB.arcPath('sync-status.json');
+  const probPath = LB.arcPath('problems-summary.json');
+  const dataPath = LB.arcPath('catalog-data.json');
+  const idxDataPath = LB.arcPath('index-data.json');
   const biliPath = lbPath(BILI_LAST);
   let freshTimer = null, idxTimer = null, biliTimer = null;
-  const onFile = file => {
-    if (watched.has(file?.path)) refreshProblems();
-    else if (file?.path === dataPath) { clearTimeout(freshTimer); freshTimer = setTimeout(() => checkFresh(), 800); }
-    // 10-10：用户改完 索引.md 保存 → 插件重算 index-data.json → 这里 300ms 防抖后换上新的分类 / 索引图（卡片不重建）
-    else if (file?.path === idxDataPath) { clearTimeout(idxTimer); idxTimer = setTimeout(() => reloadIndex(), 300); }
-    // 1031：B 站同步每做完一条写一次 last-sync.json → 300ms 防抖后只重画侧栏 SYNC（B 站那一面）
-    else if (file?.path === biliPath) { clearTimeout(biliTimer); biliTimer = setTimeout(() => refreshBili(), 300); }
-  };
   cleanups.push(() => { clearTimeout(freshTimer); clearTimeout(idxTimer); clearTimeout(biliTimer); });
-  lbEvent(app.vault, app.vault.on('modify', onFile));
-  lbEvent(app.vault, app.vault.on('create', onFile));
+  LB.onDataChanged([syncPath, probPath, dataPath, idxDataPath, biliPath], changed => {
+    if (changed === syncPath || changed === probPath) refreshProblems();
+    else if (changed === dataPath) { clearTimeout(freshTimer); freshTimer = setTimeout(() => checkFresh(), 800); }
+    // 10-10：用户改完 索引.md 保存 → 插件重算 index-data.json → 这里 300ms 防抖后换上新的分类 / 索引图（卡片不重建）
+    else if (changed === idxDataPath) { clearTimeout(idxTimer); idxTimer = setTimeout(() => reloadIndex(), 300); }
+    // 1031：B 站同步每做完一条写一次 last-sync.json → 300ms 防抖后只重画侧栏 SYNC（B 站那一面）
+    else if (changed === biliPath) { clearTimeout(biliTimer); biliTimer = setTimeout(() => refreshBili(), 300); }
+  });
 }
 
 // 1021 右上角「管理」细线胶囊（老的「…」菜单 openManageMenu 1027 删了）
@@ -1394,7 +1393,7 @@ if (manage) {
 // 页面自己拼菜单（插件的 obsidian.Menu，插件不在时自制），各项调插件原有的方法
 let trashCount = null;
 async function readTrashCount() {
-  try { const d = JSON.parse(await app.vault.adapter.read(lbPath('_archive/trash-data.json'))); trashCount = Array.isArray(d?.items) ? d.items.filter(x => x && x.has_files !== false).length : null; }
+  try { const d = JSON.parse(await app.vault.adapter.read(LB.arcPath('trash-data.json'))); trashCount = Array.isArray(d?.items) ? d.items.filter(x => x && x.has_files !== false).length : null; }
   catch { trashCount = null; }
   return trashCount;
 }
@@ -2411,7 +2410,7 @@ function wikiActs(acts, n) {
 }
 async function keepOrDropEmpty(n, action, btn) {
   if (action === 'remove' && !(await LB.confirm({ title: `从 ${idx.file || '索引.md'} 删掉「${n.name}」？`, ok: '删掉',
-    body: `这个分类现在 0 篇。只删分类那一行（下面的子类一起），不碰任何帖子，别的字原样；原文先备份到 _archive/index-history/。` }))) return;
+    body: `这个分类现在 0 篇。只删分类那一行（下面的子类一起），不碰任何帖子，别的字原样；原文先备份到 ${LB.arc('index-history/')}。` }))) return;
   const r = await indexAction('indexEmpty', btn, action === 'remove' ? '正在删…' : '正在记…', n.path, action);
   if (await indexDone(r) && action === 'remove' && activeCat === n.path) selectNode('');
 }
@@ -3225,7 +3224,7 @@ function defaultSelectionName(list) {
   const theme = (common('tags') || common('topics') || common('cats') || clean(list[0]?.title).slice(0, 8) || '选集').slice(0, 12);
   return theme + mmdd;
 }
-const SELECTIONS = '_archive/selections.json';
+const SELECTIONS = LB.arc('selections.json');
 async function readSelections() {
   try { const doc = JSON.parse(await app.vault.adapter.read(lbPath(SELECTIONS))); return Array.isArray(doc?.selections) ? doc.selections.filter(r => r && typeof r.name === 'string') : []; }
   catch { return []; }
@@ -3333,7 +3332,7 @@ function paintSub() {
   const last = Math.max(tsOf(syncState?.last_success), tsOf(probSummary?.last_success), tsOf(probSummary?.sync?.last_success));
   const behind = !!built && last > 0 && last - Math.max(tsOf(built), tsOf(catalogCheckedAt)) > 10 * 60000 && !stale;
   staleEl.hidden = !behind;
-  if (behind) staleEl.title = `同步记录显示 ${fmtTime(last)} 已更新，本机目录数据还是 ${fmtTime(built)} 的：等同步盘把 _archive/catalog-data.json 同步过来，或在电脑上刷新目录`;
+  if (behind) staleEl.title = `同步记录显示 ${fmtTime(last)} 已更新，本机目录数据还是 ${fmtTime(built)} 的：等同步盘把 ${LB.arc('catalog-data.json')} 同步过来，或在电脑上刷新目录`;
 }
 
 // ── 卡片（§5.5 按 id 复用；C10：签名里没有星标 / 选中，状态只改 class） ──

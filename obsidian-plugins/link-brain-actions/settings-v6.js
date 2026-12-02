@@ -10,8 +10,26 @@
 //   第一次用：同一个位置换成首次设置（推荐设置一键开始 / 自定义四步），四步里用的就是下面这些行（同一个值、同一个编辑器）。
 // 这里只排版和接线：每一行的读写、保存失败拨回仍用设置页（tab）、home-ui、remote-ui、schedule-ui、usage-ui 上原有的方法。
 'use strict';
+const archiveLayout = require('./archive-layout.js');
 module.exports = function (obsidian, plugin) {
   const { Setting } = obsidian;
+  const arcPath = sub => (typeof plugin.archivePath === 'function'
+    ? plugin.archivePath(sub)
+    : plugin.lbPath(archiveLayout.archivePath(plugin.archiveDir, sub)));
+  const watchData = (paths, fn, opts = {}) => {
+    if (typeof plugin.onDataChanged === 'function') return plugin.onDataChanged(paths, fn, opts);
+    const vault = plugin.app?.vault;
+    if (!vault || typeof vault.on !== 'function') return () => {};
+    const set = new Set(Array.isArray(paths) ? paths : [paths]);
+    let timer = null;
+    const onF = f => {
+      if (!f || !set.has(f.path)) return;
+      if (opts.debounceMs > 0) { clearTimeout(timer); timer = setTimeout(() => fn(f.path), opts.debounceMs); }
+      else fn(f.path);
+    };
+    const refs = ['modify', 'create'].map(ev => vault.on(ev, onF));
+    return () => { clearTimeout(timer); for (const r of refs) { try { vault.offref(r); } catch {} } };
+  };
   const pages = plugin.settingsPages();
   const home = () => (plugin.homeUI ? plugin.homeUI() : null);
   const safe = (tab, c, what, fn) => (tab.safe ? tab.safe(c, what, fn) : fn());
@@ -411,7 +429,7 @@ module.exports = function (obsidian, plugin) {
     const timer = setInterval(async () => {
       if (plugin.biliRunning !== BILI_RUN_LABEL) { clearInterval(timer); return; }
       try {
-        const j = JSON.parse(await plugin.app.vault.adapter.read(plugin.lbPath('_archive/bilibili-sync/last-sync.json')));
+        const j = JSON.parse(await plugin.app.vault.adapter.read(arcPath('bilibili-sync/last-sync.json')));
         const p = j && j.state === 'running' && j.progress;
         if (p && Date.parse(j.started_at || '') >= since - 60000) { plugin.biliProgress = `${p.done}/${p.total} 条`; plugin.taskChanged(); if (paint) paint(`正在同步：第 ${p.done}/${p.total} 条`); }
       } catch {}
@@ -929,7 +947,7 @@ module.exports = function (obsidian, plugin) {
         help: '你手动下载附件时，在下载文件夹里等文件出现多久。' }).then(r => r.controlEl.createSpan({ cls: 'lb-unit', text: '分钟' }));
       tab.link(row(att, tab, '还没下到的附件', '自动下不来的附件，在这里一篇一篇手动补。'), '查看', async () => {
         try {
-          const data = plugin.catalogCache?.data || JSON.parse(await plugin.app.vault.adapter.read(plugin.lbPath('_archive/catalog-data.json')));
+          const data = plugin.catalogCache?.data || JSON.parse(await plugin.app.vault.adapter.read(arcPath('catalog-data.json')));
           plugin.openAttachments(data.items.filter(it => it.attachment === '待补'));
         } catch (e) { plugin.notify('这一块暂时读不到：' + e.message, { kind: 'error' }); }
       }, '列出还没下到附件的笔记');
@@ -1702,13 +1720,7 @@ module.exports = function (obsidian, plugin) {
       safe(tab, last.descEl || g, '上次一键装好 / 跑完', () => tab.stops.push(h1.renderRunDetails(last.descEl || g)));
     }
     paint();
-    const vault = plugin.app.vault;
-    if (vault && typeof vault.on === 'function') {
-      const watched = plugin.lbPath('_archive/problems-summary.json');
-      let timer = null;
-      const ref = ['modify', 'create'].map(ev => vault.on(ev, f => { if (!alive || f?.path !== watched) return; clearTimeout(timer); timer = setTimeout(paint, 300); }));
-      tab.stops.push(() => { clearTimeout(timer); for (const r of ref) { try { vault.offref(r); } catch {} } });
-    }
+    tab.stops.push(watchData(arcPath('problems-summary.json'), () => { if (alive) paint(); }, { debounceMs: 300 }));
     more(g, tab, 'repair-more', b => {
       const h = home();
       sub(b, '这台电脑', 'machine');
@@ -1870,7 +1882,7 @@ module.exports = function (obsidian, plugin) {
     const ob = S().onboarding || {};
     if (ob.force) return true;
     if (ob.guideDone) return false;
-    try { return !(await plugin.app.vault.adapter.exists(plugin.lbPath('_archive/catalog-data.json'))); } catch { return false; }
+    try { return !(await plugin.app.vault.adapter.exists(arcPath('catalog-data.json'))); } catch { return false; }
   }
   function renderGuide(c, tab) {
     const s = S();

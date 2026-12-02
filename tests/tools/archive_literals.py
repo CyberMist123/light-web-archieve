@@ -28,6 +28,7 @@ ALLOWED = {
     "link_brain/archive_layout.py": "迁移器：要认两种布局的旧前缀、逐字段改写",
     "obsidian-plugins/link-brain-actions/archive-layout.js": "插件唯一的归档根定义",
     "link_brain/assets/page-bootstrap.js": "页面共用前导 lb-page-core 的唯一源（页面脚本唯一的找根 / 归档根函数 lbFindRoot）",
+    "link_brain/assets/lb-page-lib.js": "页面公共库兜底归档目录名（1 行常量 _ARC_VIS/_ARC_HID/_TRASH_VIS/_TRASH_HID，优先读 lb-page-core 传入的 lbArchiveDir）",
     "obsidian-plugins/link-brain-actions/page-host.js": "lb-page-core 的逐字副本（tests/test_page_host.cjs 锁两边一致）",
 }
 

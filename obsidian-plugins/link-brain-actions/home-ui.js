@@ -12,6 +12,7 @@
 // 本模块不起进程：一律经 plugin.runPy / spawnPy（CONVENTIONS §1.4、§6.1）；进度只显示后端发来的（§1.6）。
 'use strict';
 
+const archiveLayout = require('./archive-layout.js');
 const LIGHT = ['core', 'reader', 'ocr'];
 const REQUIRED_FALLBACK = ['core', 'reader'];   // 功能清单没读回时的必选项（components.py required）
 const STATUS_TEXT = { ready: '已装好', missing: '还没装', partial: '没装全', failed: '没装上', unknown: '没查出来', needs_key: '要填密钥' };
@@ -38,7 +39,8 @@ function resultKind(code) {
   if (c === 'NEEDS_HUMAN' || ACCOUNT_SUBCODES.some(x => c === 'NEEDS_HUMAN.' + x)) return 'account';
   return '';
 }
-const RUN_STATE_FILE = '_archive/setup-run.json';
+const RUN_STATE_SUB = 'setup-run.json';
+const RUN_STATE_FILE = archiveLayout.archivePath(archiveLayout.defaultDir(), RUN_STATE_SUB);
 const NO_RESULT_TEXT = '安装程序没有返回结果，详情见日志';
 // setup-run.json（pipeline 每步落盘）→ 设置页的 run 对象。pid 活着 = 还在后台跑（续画）；死了又没 result = 上次没跑完
 function runFromState(state, alive) {
@@ -178,6 +180,22 @@ function fillLine(st, info, now = Date.now()) {
 
 module.exports = function homeUI(obsidian, plugin) {
   const { Setting, Notice } = obsidian;
+  const arcRel = sub => (typeof plugin.archiveRel === 'function' ? plugin.archiveRel(sub) : archiveLayout.archivePath(plugin.archiveDir, sub));
+  const arcPath = sub => (typeof plugin.archivePath === 'function' ? plugin.archivePath(sub) : plugin.lbPath(arcRel(sub)));
+  const watchData = (paths, fn, opts = {}) => {
+    if (typeof plugin.onDataChanged === 'function') return plugin.onDataChanged(paths, fn, opts);
+    const vault = plugin.app?.vault;
+    if (!vault || typeof vault.on !== 'function') return () => {};
+    const set = new Set(Array.isArray(paths) ? paths : [paths]);
+    let timer = null;
+    const onF = f => {
+      if (!f || !set.has(f.path)) return;
+      if (opts.debounceMs > 0) { clearTimeout(timer); timer = setTimeout(() => fn(f.path), opts.debounceMs); }
+      else fn(f.path);
+    };
+    const refs = ['modify', 'create'].map(ev => vault.on(ev, onF));
+    return () => { clearTimeout(timer); for (const r of refs) { try { vault.offref(r); } catch {} } };
+  };
   const S = () => plugin.homeState || (plugin.homeState = { plan: null, planError: null, planLoading: null, estimate: null, estimateLoading: null,
     run: null, fillInfo: null, child: null });
   const setup = () => {
@@ -302,7 +320,7 @@ module.exports = function homeUI(obsidian, plugin) {
         // 1102（CONVENTIONS §1.7）：没有 result JSON 不把 stderr（多半是 traceback）弹给人——一句话 + 「打开日志」，stderr 尾巴折进「详情」
         const tail = String(r.err || '').trim().split('\n').slice(-12).join('\n');
         st.run.result = { ok: false, code: 'TRANSIENT.STEP_CRASHED', message: NO_RESULT_TEXT, noResult: true, exit: r.code,
-          detail: (tail ? tail + '\n' : '') + '日志：<收藏库>/_archive/ob-actions.log；后台进度：~/.link-brain/logs/setup-run.log' };
+          detail: (tail ? tail + '\n' : '') + '日志：<收藏库>/' + arcRel('ob-actions.log') + '；后台进度：~/.link-brain/logs/setup-run.log' };
         try { await plugin.log?.(`[一键装好 / 跑完] exit=${r.code} 没有返回结果\n${String(r.all || r.err || '').trim()}`); } catch (e) { console.error('[lb] 日志没写上', e); }
       }
     }
@@ -344,8 +362,13 @@ module.exports = function homeUI(obsidian, plugin) {
     try {
       const rv = setup().runVault;
       let raw;
-      if (rv && plugin.vaultDir && rv !== plugin.vaultDir) raw = require('fs').readFileSync(require('path').join(rv, '_archive', 'setup-run.json'), 'utf8');
-      else raw = await plugin.app.vault.adapter.read(plugin.lbPath(RUN_STATE_FILE));
+      if (rv && plugin.vaultDir && rv !== plugin.vaultDir) {
+        const fs = require('fs'), path = require('path');
+        const dirs = [archiveLayout.DIRNAMES.hidden.archive, archiveLayout.DIRNAMES.visible.archive];
+        const hit = dirs.map(d => path.join(rv, d, RUN_STATE_SUB)).find(p => fs.existsSync(p));
+        if (!hit) return null;
+        raw = fs.readFileSync(hit, 'utf8');
+      } else raw = await plugin.app.vault.adapter.read(arcPath(RUN_STATE_SUB));
       const v = JSON.parse(raw);
       return v && typeof v === 'object' ? v : null;
     } catch { return null; }
@@ -375,9 +398,10 @@ module.exports = function homeUI(obsidian, plugin) {
     const st = S();
     if (st.resumeWatching) return;
     st.resumeWatching = true;
+    let stopWatch = () => {};
     const stop = () => {
       st.resumeWatching = false; clearInterval(st.resumeTimer); st.resumeTimer = null;
-      for (const r of refs) { try { vault.offref(r); } catch {} }
+      try { stopWatch(); } catch {}
     };
     const tick = async () => {
       const run = st.run;
@@ -398,12 +422,7 @@ module.exports = function homeUI(obsidian, plugin) {
       }
       repaint();
     };
-    const vault = plugin.app.vault;
-    let refs = [];
-    if (vault && typeof vault.on === 'function') {
-      const watched = plugin.lbPath(RUN_STATE_FILE);
-      refs = ['modify', 'create'].map(ev => vault.on(ev, f => { if (f?.path === watched) tick(); }));
-    }
+    stopWatch = watchData(arcPath(RUN_STATE_SUB), () => tick());
     st.resumeTimer = setInterval(tick, 3000);
   }
   async function stopRun() { await plugin.stopRunning?.(); }
@@ -461,7 +480,7 @@ module.exports = function homeUI(obsidian, plugin) {
     }
     s.firstRunAt = new Date().toISOString();
     let fresh = true;
-    try { fresh = !(await plugin.app.vault.adapter.exists(plugin.lbPath('_archive/catalog-data.json'))); } catch { fresh = true; }
+    try { fresh = !(await plugin.app.vault.adapter.exists(arcPath('catalog-data.json'))); } catch { fresh = true; }
     if (!fresh) { await save(); return 'existing-library'; }   // 老库（作者本机）：只记一笔，选择不动
     // 1113（作者定「换通用」）：内置 BIG_CATS 已换成中性通用分类，新库默认启用通用预设（0 篇命中的大类不在顶栏显示）；老库已有 索引.md 不受影响
     const ps = plugin.settings;
@@ -590,16 +609,10 @@ module.exports = function homeUI(obsidian, plugin) {
     if (!S().plan) loadPlan().then(() => { if (alive) repaint(); });
     plugin.runPy(['-m', 'link_brain', 'comments', '--fill-status'], { label: '评论补齐进度', timeoutMs: 120000 })
       .then(r => { S().fillInfo = r.json; if (alive) paintFill(); }).catch(() => {});
-    const vault = plugin.app.vault;
-    let refs = [], timer = null;
-    if (vault && typeof vault.on === 'function') {
-      const watched = new Set([plugin.lbPath('_archive/comments-fill-status.json'), plugin.lbPath('_archive/problems-summary.json')]);
-      const onFile = f => { if (!alive || !watched.has(f?.path)) return; clearTimeout(timer); timer = setTimeout(() => { if (alive) paintFill(); }, 300); };
-      refs = ['modify', 'create'].map(ev => vault.on(ev, onFile));
-    }
+    const stopWatch = watchData([arcPath('comments-fill-status.json'), arcPath('problems-summary.json')], () => { if (alive) paintFill(); }, { debounceMs: 300 });
     return () => {
-      alive = false; clearTimeout(timer); painters.delete(paintMachine);
-      for (const r of refs) { try { vault.offref(r); } catch {} }
+      alive = false; painters.delete(paintMachine);
+      try { stopWatch(); } catch {}
       for (const s of stops) { try { s && s(); } catch {} }
     };
   }
@@ -723,14 +736,12 @@ module.exports = function homeUI(obsidian, plugin) {
         }
       } catch {}
     };
-    const vault = plugin.app.vault;
-    let refs = [];
-    if (vault && typeof vault.on === 'function' && typeof plugin.readSyncStatus === 'function') {
-      const watched = plugin.lbPath('_archive/sync-status.json');
-      refs = ['modify', 'create'].map(ev => vault.on(ev, f => { if (f?.path === watched) paintSync(); }));
+    let stopWatch = () => {};
+    if (typeof plugin.readSyncStatus === 'function') {
+      stopWatch = watchData(arcPath('sync-status.json'), () => paintSync());
       paintSync();
     }
-    return () => { alive = false; painters.delete(paintRun); for (const r of refs) { try { vault.offref(r); } catch {} } };
+    return () => { alive = false; painters.delete(paintRun); try { stopWatch(); } catch {} };
   }
 
   // 1103：修复区「上次一键装好 / 跑完」——完整结果 + 没成的几步（卡片上只有一句，详情只在这里，一处说清）

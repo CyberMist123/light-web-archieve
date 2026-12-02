@@ -1,5 +1,7 @@
+const archiveLayout = require('./archive-layout.js');
 module.exports = function(obsidian) {
 const {Modal, Notice} = obsidian;
+const catalogJsonPath = p => (typeof p.archivePath === 'function' ? p.archivePath('catalog-data.json') : p.lbPath(archiveLayout.archivePath(p.archiveDir, 'catalog-data.json')));
 // 1102：用到时才 require（main.js 打包后手机上也会带着这个文件，顶层不能碰 Node 模块）
 const fsp = () => require('fs/promises');
 const path = require('path');
@@ -78,7 +80,7 @@ class AttachmentModal extends Modal {
     this.status.setText('正在挂载并提取正文…');
     try {
       const result=await this.plugin.attachFile(item.id,full,doc.doc_id);
-      const current=JSON.parse(await this.app.vault.adapter.read(this.plugin.lbPath('_archive/catalog-data.json')));
+      const current=JSON.parse(await this.app.vault.adapter.read(catalogJsonPath(this.plugin)));
       const fresh=current.items.find(x=>x.id===item.id);if(fresh)Object.assign(item,fresh);
       this.fillDocs();if(this.refresh)await this.refresh(current);
       this.status.setText(result.warning||((item.attachment_missing||0)>0?'文件已保存，这篇还有附件待补。':'附件已保存，正文已加入搜索。可以关闭下载网页。'));
@@ -143,7 +145,7 @@ class CategoriesModal extends Modal {
         this.plugin.settings.hiddenCats=[...this.hidden];await this.plugin.saveSettings();
         const r=await this.plugin.spawnPy(['-m','link_brain','catalog'],{label:'重建目录'});
         if(r.code!==0)throw Error(r.err||r.out);
-        if(this.refresh)await this.refresh(JSON.parse(await this.app.vault.adapter.read(this.plugin.lbPath('_archive/catalog-data.json'))));
+        if(this.refresh)await this.refresh(JSON.parse(await this.app.vault.adapter.read(catalogJsonPath(this.plugin))));
         this.close();
       }catch(e){new Notice('保存失败：'+e.message);save.disabled=false;}
     };

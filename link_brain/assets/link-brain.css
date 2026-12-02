@@ -641,8 +641,10 @@ body.lb-actions-on .xhs-note .lb-scroll mark { cursor: pointer; }
 /* Hide only this library's internal data from the everyday file tree. */
 .nav-folder:has(> .nav-folder-title[data-path="_archive"]),
 .nav-folder:has(> .nav-folder-title[data-path="_trash"]),
+.nav-folder:has(> .nav-folder-title[data-path="_attachments"]),
 .nav-folder:has(> .nav-folder-title[data-path$="/_archive"]),
-.nav-folder:has(> .nav-folder-title[data-path$="/_trash"]){display:none;}
+.nav-folder:has(> .nav-folder-title[data-path$="/_trash"]),
+.nav-folder:has(> .nav-folder-title[data-path$="/_attachments"]){display:none;}
 
 /* Lock the reading viewport as well as the inner article. */
 .lb-pane-locked{overflow:hidden!important;overscroll-behavior:none;}

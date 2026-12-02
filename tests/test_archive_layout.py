@@ -340,3 +340,10 @@ def test_mcp_read_and_image_hidden_xhs_and_bili(tmp_path, monkeypatch):
     assert r_bili["images"] and r_bili["images"][0]["path"].startswith("._archive/bilibili/BV1synth02/")
     img_bili = mcp_tools.image(ctx, {"path": r_bili["images"][0]["path"]})
     assert img_bili["bytes"] and img_bili["mime"] == "image/png"
+
+
+def test_no_hardcoded_archive_dirnames():
+    from tests.tools import archive_literals
+
+    v = archive_literals.violations()
+    assert v == {}, f"发现未走归档根函数的写死目录名：{v}"

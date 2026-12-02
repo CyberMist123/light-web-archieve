@@ -5,6 +5,7 @@
 // 工厂 (obsidian, plugin, deps?) => ({attach, detach, ...})；deps 给测试注入 setTimeout / clearTimeout。
 'use strict';
 
+const archiveLayout = require('./archive-layout.js');
 module.exports = function indexUI(obsidian, plugin, deps = {}) {
   const app = plugin.app;
   const setT = deps.setTimeout || ((fn, ms) => setTimeout(fn, ms));
@@ -66,7 +67,8 @@ module.exports = function indexUI(obsidian, plugin, deps = {}) {
     return j;
   }
   async function indexUseDraft() {
-    const ok = await plugin.confirm({ title: '换成草稿这一版？', body: `现在的 ${indexRel()} 会先备份到 _archive/index-history/，想找回随时能找回。`, ok: '用这版' });
+    const histDir = typeof plugin.archiveRel === 'function' ? plugin.archiveRel('index-history/') : archiveLayout.archivePath(plugin.archiveDir, 'index-history/');
+    const ok = await plugin.confirm({ title: '换成草稿这一版？', body: `现在的 ${indexRel()} 会先备份到 ${histDir}，想找回随时能找回。`, ok: '用这版' });
     if (!ok) return null;
     const r = await plugin.runPy(['-m', 'link_brain', 'index', 'use-draft'], { label: '用草稿', fallback: '没换成', okCodes: [0, 2] });
     const j = json(r);

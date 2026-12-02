@@ -9,7 +9,7 @@
 const LB = lbPageLib(dv, app, 'bili-pending');
 if (await LB.reuseDom()) return;
 const root = dv.container;
-const DATA = '_archive/bilibili-sync/pending-data.json';
+const DATA = LB.arc('bilibili-sync/pending-data.json');
 const RUN_LABEL = '下载 B 站收藏';   // 同 settings-v6.js BILI_RUN_LABEL
 { const pane = root.closest && root.closest('.markdown-preview-view, .markdown-source-view'); if (pane) pane.classList.add('lb-bilipage'); }
 LB.style('lb-bilipick-style', `

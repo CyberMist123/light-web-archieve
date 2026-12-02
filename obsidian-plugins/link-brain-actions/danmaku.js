@@ -10,6 +10,7 @@
 // 1104 作者（参考 B 站播放器）：工具行里两个电视形「弹」图标——开关（关着时右下角带 ⊘）、设置（带齿轮）；画面上不再浮一个圆「弹」（全屏时工具行也在）。
 'use strict';
 
+const archiveLayout = require('./archive-layout.js');
 const DEFAULTS = Object.freeze({ on: true, opacity: 0.9, scale: 1, area: 0.5, speed: 1, block: Object.freeze({ scroll: false, top: false, bottom: false }) });
 const AREAS = [[0.25, '1/4 屏'], [0.5, '半屏'], [1, '全屏']];
 const SPEEDS = [[0.7, '慢'], [1, '标准'], [1.35, '快'], [1.7, '很快']];
@@ -292,8 +293,9 @@ function decodeSafe(s) { try { return decodeURIComponent(String(s || '')); } cat
 function sourceIdOf(itemId, src) {
   const id = String(itemId || '');
   if (id) { const m = /^bili-(.+)$/.exec(id); return m && SID_RE.test(m[1]) ? m[1] : ''; }
-  const m = /\/_archive\/bilibili\/([A-Za-z0-9_-]+)\//.exec(decodeSafe(src).replace(/\\/g, '/'));
-  return m && SID_RE.test(m[1]) ? m[1] : '';
+  const info = archiveLayout.extractArchiveRel(src);
+  if (!info || info.source !== 'bilibili') return '';
+  return SID_RE.test(info.sourceId) ? info.sourceId : '';
 }
 async function readJson(adapter, p) { try { const v = JSON.parse(await adapter.read(p)); return v && typeof v === 'object' ? v : null; } catch { return null; } }
 function cleanText(s, max = MINE_TEXT_MAX) {
@@ -416,8 +418,12 @@ async function attach({ plugin, media, video, note = null, bar = null, itemId = 
   if (!sid) return null;
   const adapter = plugin.app && plugin.app.vault && plugin.app.vault.adapter;
   if (!adapter || typeof adapter.read !== 'function') return null;
-  const lbPath = p => (typeof plugin.lbPath === 'function' ? plugin.lbPath(p) : p);
-  const base = lbPath(`_archive/bilibili/${sid}`);
+  const archivePath = sub => (typeof plugin.archivePath === 'function'
+    ? plugin.archivePath(sub)
+    : (typeof plugin.lbPath === 'function'
+      ? plugin.lbPath(archiveLayout.archivePath(plugin.archiveDir, sub))
+      : archiveLayout.archivePath(plugin.archiveDir, sub)));
+  const base = archivePath(`bilibili/${sid}`);
   const meta = await readJson(adapter, base + '/meta.json');
   if (!meta || (meta.source && meta.source !== 'bilibili')) return null;
   const say = (msg, kind) => {

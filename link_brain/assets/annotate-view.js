@@ -682,6 +682,15 @@ LB?.keep(mount === root ? box : mount, { versionOf: { abs: notePath }, version: 
   if (!typing && !ta.disabled) { ta.value = data.draft || ''; fitHeight(ta); }
 } });
 if (LB?.container?.__lbView) LB.container.__lbView.box = box;
+// 1202：把当前打开的批注块 notes.json 登记进插件状态轮询，关闭 / 卸载时由 LB.onUnload 自动注销
+LB?.onDataChanged?.(notePath, async () => {
+  const v = LB.container?.__lbView;
+  if (!v || typeof v.update !== 'function') return;
+  const cur = await LB.data.version({ abs: notePath });
+  if (cur && cur === v.version) return;
+  await v.update(cur);
+  if (cur) v.version = cur;
+}, { watch: true });
 LB?.t('total');
 
 if(app.workspace.on){const ref=app.workspace.on('link-brain:star',(id,on)=>{if(id===itemId&&!starBusy){data.starred=on;renderStar();}});dv.component.registerEvent(ref);}

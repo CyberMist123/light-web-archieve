@@ -121,7 +121,8 @@ function pinyinMatch(sylls, units) {
 // 清掉各缓存，再走页面登记的 update（LB.keep 的 update = refresh：拿缓存里同一份数据、dataRev+1、重排重画）。
 // 读的过程中这次搜索先按标题 / 标签 / 概要 / 作者出结果（不白等）。旧数据（items 里自带 search_fields）不读。
 // 解析好的索引挂插件对象上（和 catalogCache 一样三张页共用），按文件 mtime:size 认版本。
-const SEARCH_INDEX_PATH = '_archive/catalog-search-index.json';
+const SEARCH_INDEX_FILE = 'catalog-search-index.json';
+const searchIndexPath = lib => (lib && typeof lib.arc === 'function' ? lib.arc(SEARCH_INDEX_FILE) : SEARCH_INDEX_FILE);
 const searchIndexState = {loading: null, failedAt: 0, index: null, version: null};
 function searchIndexMissing(list) { return Array.isArray(list) && list.some(it => it && typeof it === 'object' && it.search_fields === undefined && it.search_text === undefined); }
 function mergeSearchIndex(list, index) {
@@ -145,14 +146,15 @@ function ensureSearchIndex(list, lib = searchIndexLib()) {
   if (!lib) return false;
   const p = lib.provider && lib.provider();
   const cached = (p && p.searchIndexCache && p.searchIndexCache.root === lib.root) ? p.searchIndexCache : searchIndexState.index && searchIndexState;
-  const cur = lib.data.versionSync ? lib.data.versionSync(SEARCH_INDEX_PATH) : null;
+  const sp = searchIndexPath(lib);
+  const cur = lib.data.versionSync ? lib.data.versionSync(sp) : null;
   if (cached && cached.index && (!cur || cached.version === cur)) { mergeSearchIndex(list, cached.index); return true; }
   if (searchIndexState.loading || Date.now() - searchIndexState.failedAt < 30000) return false;
   searchIndexState.loading = (async () => {
     try {
-      const v = await lib.data.version(SEARCH_INDEX_PATH);
+      const v = await lib.data.version(sp);
       if (!v) throw new Error('没有检索索引（旧目录数据）');
-      const raw = await app.vault.adapter.read(lib.path(SEARCH_INDEX_PATH));
+      const raw = await app.vault.adapter.read(lib.path(sp));
       const index = (JSON.parse(raw) || {}).items || {};
       searchIndexState.index = index; searchIndexState.version = v;
       if (p) p.searchIndexCache = {root: lib.root, version: v, index};

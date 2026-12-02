@@ -24,6 +24,7 @@
 // 1017（作者：多条合并一条就行）：Python 把同一种「一篇一条」的毛病并成一行（folded，items = 每一篇），这里在那行下面列每篇
 //   （标题 +「查看」，网页版打不开的再加「打开验证」）；某篇修好 Python 就不再给它，全修好整行消失。
 'use strict';
+const archiveLayout = require('./archive-layout.js');
 module.exports = function (obsidian, plugin) {
   const { Modal, Notice } = obsidian;
   const GROUPS = [['needs_you', '等你处理'], ['auto', '正在自动处理'], ['gave_up', '已放弃'], ['off', '未开启']];
@@ -74,7 +75,8 @@ module.exports = function (obsidian, plugin) {
   async function catalogItems() {
     const c = plugin.catalogCache;
     if (c && c.data && Array.isArray(c.data.items)) return c.data.items;
-    const raw = await plugin.app.vault.adapter.read(plugin.lbPath('_archive/catalog-data.json'));
+    const catPath = typeof plugin.archivePath === 'function' ? plugin.archivePath('catalog-data.json') : plugin.lbPath(archiveLayout.archivePath(plugin.archiveDir, 'catalog-data.json'));
+    const raw = await plugin.app.vault.adapter.read(catPath);
     return JSON.parse(raw).items || [];
   }
   async function openItem(itemId) {

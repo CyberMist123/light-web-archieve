@@ -11,6 +11,7 @@
 // 1011：被结束的那趟（interrupted，后端按抓取进程 / 库里的入库时间认）写「被中断 · 已收 N 篇」，不再是「没有新内容」；
 //   后来好了的步骤级报错（errors[].resolved）不算这次出错、不红：展开里一行灰字「✓ 后来好了：重写目录页」（docs/ERRORS.md：自愈的不显示）。
 'use strict';
+const archiveLayout = require('./archive-layout.js');
 module.exports = function (obsidian, plugin) {
   const { Modal, Notice } = obsidian;
   const say = (msg, ms = 8000) => { try { new Notice(msg, ms); } catch {} };
@@ -18,7 +19,8 @@ module.exports = function (obsidian, plugin) {
   const KIND_ORDER = ['note', 'attachment', 'video', 'vision', 'summary', 'comments'];
   const KIND_CN = { note: '正文', attachment: '附件', video: '视频', vision: '识图', summary: '概要', comments: '评论' };
   const TRIGGER_CN = { manual: '手动', nightly: '夜跑', schedule: '定时', cli: '命令行', retry: '重试', import: '手动导入', repair: '自愈' };
-  const LOG = '_archive/sync-log.jsonl';
+  const LOG_SUB = 'sync-log.jsonl';
+  const logPath = () => (typeof plugin.archivePath === 'function' ? plugin.archivePath(LOG_SUB) : plugin.lbPath(archiveLayout.archivePath(plugin.archiveDir, LOG_SUB)));
   const pad = x => String(x).padStart(2, '0');
 
   function when(ts) {
@@ -61,7 +63,7 @@ module.exports = function (obsidian, plugin) {
 
   // 没有后端：直接读库里的 jsonl（新的在前；没收尾又 8 小时没动的当作结束了）
   async function readLocal() {
-    const raw = await plugin.app.vault.adapter.read(plugin.lbPath(LOG));
+    const raw = await plugin.app.vault.adapter.read(logPath());
     const rows = [];
     for (const line of String(raw || '').split(/\r?\n/)) {
       if (!line.trim()) continue;

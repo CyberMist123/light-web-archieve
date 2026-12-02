@@ -24,7 +24,7 @@ const readOnly = !!LB.mobile || typeof provider()?.wikiCall !== 'function';
 const WDIR = 'PersonalWiki';
 const SVGNS = 'http://www.w3.org/2000/svg';
 const INDEX_DELAY_MS = 3000;   // 存完几秒后重建 _archive/wiki-index.json（给问收藏 / MCP 用），连着存只建一次
-const FONT_FILE = '_archive/fonts/CormorantGaramond-Italic-latin-variable.woff2';
+const FONT_FILE = LB.arc('fonts/CormorantGaramond-Italic-latin-variable.woff2');
 
 // ═════════════ 样式（挂 head；颜色只用 --lb-* / Obsidian 变量，字体只用 --lb-font-*；数字斜体只在 .lbw 里） ═════════════
 const fontFace = (family, rel, range, extra = '') => {

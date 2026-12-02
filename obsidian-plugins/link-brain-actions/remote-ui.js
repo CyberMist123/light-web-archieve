@@ -15,6 +15,7 @@
 // CONVENTIONS §1：每个操作如实提示结果（成功说做了什么，失败带原因）；状态只显示后端给的。
 'use strict';
 
+const archiveLayout = require('./archive-layout.js');
 // 必须和 link_brain/remote/config.py 的 DEFAULTS 一致（tests/test_remote_cli.py 核对），改一处改两处。
 const REMOTE_DEFAULTS = {"enabled": false, "domain": "", "port": 18071, "folders": ["@xhs"]};
 const XHS = '@xhs';
@@ -185,7 +186,8 @@ module.exports = function remoteUI(obsidian, plugin) {
     return new Promise(resolve => {
       const all = (plugin.app.vault.getAllLoadedFiles ? plugin.app.vault.getAllLoadedFiles() : [])
         .filter(f => (TFolder ? f instanceof TFolder : Array.isArray(f.children)) && f.path && !f.path.split('/').some(seg => seg.startsWith('.')));
-      const items = all.map(f => ({ path: f.path, rel: vaultRelative(f.path, plugin.lbRoot || '') })).filter(x => x.rel && x.rel !== '_archive' && !x.rel.startsWith('_archive/'));
+      const items = all.map(f => ({ path: f.path, rel: vaultRelative(f.path, plugin.lbRoot || '') }))
+        .filter(x => x.rel && !archiveLayout.isInternalTop(x.rel.split('/', 1)[0]));
       if (!FuzzySuggestModal) { resolve(null); return; }
       let chosen = null;
       class FolderModal extends FuzzySuggestModal {
