@@ -707,6 +707,16 @@ def sync_favorites(
             problems.resolve("login", code="NEEDS_HUMAN.WRONG_ACCOUNT")
         except Exception:  # noqa: BLE001
             pass
+    # 1202：真进收藏页签读回了非空列表（哪怕只读到一截变成 FAVORITES_SUSPICIOUS），说明收藏页签没被验证拦住；
+    # 兑现 _collect_paused「下次真读到收藏自动解决」，避免旧的 sync.favorites||CAPTCHA_REQUIRED 一直挂在顶上。
+    # snapshot 模式没进收藏页签，不动它。
+    if mode != "snapshot" and total > 0:
+        try:
+            from ... import problems
+            if problems.resolve("sync.favorites", code="NEEDS_HUMAN.CAPTCHA_REQUIRED"):
+                problems.write_summary()
+        except Exception:  # noqa: BLE001
+            pass
 
     failures = _Failures()
     # 抓失败过的（已删 / 仅作者可见）排到最后，别让它们每晚先占掉时间

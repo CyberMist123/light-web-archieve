@@ -126,3 +126,52 @@ def test_quiet_report_lists_without_pushing_then_pushes_once_later(env):
         == ["NEEDS_HUMAN.CAPTCHA_REQUIRED"]
     problems.report("sync.favorites", "NEEDS_HUMAN.CAPTCHA_REQUIRED", "白天又登记")
     assert len(env.alerts) == 1
+
+
+def test_partial_favorites_read_resolves_collect_captcha_but_zero_does_not(env, monkeypatch, capsys):
+    """1202：真进收藏页签读回非空列表（哪怕只读到一截变成 FAVORITES_SUSPICIOUS）就清掉旧的验证卡；读回 0 条不清。"""
+    old = _ids(3, "aaaaaaaaaaaaaaaa")
+    _snapshot(old)
+    problems.report("sync.favorites", "NEEDS_HUMAN.CAPTCHA_REQUIRED", "之前收藏页签被拦过")
+
+    # 1) 读回 0 条（疑似限流/没加载出）：验证卡照旧留着
+    monkeypatch.delenv(night_captcha.ENV_UNATTENDED, raising=False)
+    monkeypatch.setenv("LWA_FAV_READS_PER_DAY", "0")
+    Reader(monkeypatch, lambda m, body: {"nickname": "alice", "items": [],
+                                         "partial": True, "stop_reason": "stalled"})
+    code, _ = _run(capsys, full=True)
+    assert code == favorites.EXIT_PARTIAL
+    open_codes = [r["code"] for r in problems.load() if r.get("step") == "sync.favorites" and not r.get("resolved_at")]
+    assert "NEEDS_HUMAN.CAPTCHA_REQUIRED" in open_codes
+
+    # 2) 真读收藏页签并拿回非空数据，即使 partial=True 标了 FAVORITES_SUSPICIOUS，也要清掉旧验证卡
+    Reader(monkeypatch, lambda m, body: {"nickname": "alice", "items": [_fav(old[0])],
+                                         "partial": True, "stop_reason": "budget"})
+    code, _ = _run(capsys, full=True)
+    assert code == favorites.EXIT_PARTIAL
+    open_codes = [r["code"] for r in problems.load() if r.get("step") == "sync.favorites" and not r.get("resolved_at")]
+    assert "NEEDS_HUMAN.CAPTCHA_REQUIRED" not in open_codes
+    assert "TRANSIENT.FAVORITES_SUSPICIOUS" in open_codes
+
+
+def test_manual_verify_clears_collect_captcha_but_account_ok_does_not(env, monkeypatch):
+    """1202：人工打开验证窗口确认解封时清掉收藏页签验证卡；无人值守 account_ok（只看主页）不误清。"""
+    from link_brain.sources.xiaohongshu import accounts
+
+    problems.report("sync.favorites", "NEEDS_HUMAN.CAPTCHA_REQUIRED", "收藏页签要人过验证")
+    sync_state.account_ok()
+    open_codes = [r["code"] for r in problems.load() if r.get("step") == "sync.favorites" and not r.get("resolved_at")]
+    assert "NEEDS_HUMAN.CAPTCHA_REQUIRED" in open_codes
+
+    monkeypatch.setattr(accounts, "ensure_reader",
+                        lambda: {"risk_hold": {"code": "CAPTCHA_REQUIRED"}, "verifying": False})
+    monkeypatch.setattr(accounts, "api", lambda m, route, **kw: (
+        {"result": "opened"} if route == "/api/v1/verify/window"
+        else {"risk_hold": None, "verifying": False, "verify_result": "cleared"}
+    ))
+    monkeypatch.setattr(accounts, "_hold_cleared_row", lambda msg: {"state": "ready", "message": msg})
+    monkeypatch.setattr(accounts.time, "sleep", lambda _: None)
+    out = accounts.open_verify(wait=True)
+    assert out["state"] == "ready"
+    open_codes = [r["code"] for r in problems.load() if r.get("step") == "sync.favorites" and not r.get("resolved_at")]
+    assert "NEEDS_HUMAN.CAPTCHA_REQUIRED" not in open_codes

@@ -1165,6 +1165,14 @@ def open_verify(*, wait: bool = False) -> dict:
     result = str(s.get('verify_result') or '')
     if not hold:
         _note_verify('cleared')
+        # 1202：用户亲自打开验证窗口并过完验证解了熔断，一并清掉收藏页签上挂着的验证卡片
+        # （不放进 account_ok，避免无人值守冷却自查只看主页时误清收藏页签验证）。
+        try:
+            from ... import problems
+            if problems.resolve('sync.favorites', None, 'NEEDS_HUMAN.CAPTCHA_REQUIRED'):
+                problems.write_summary()
+        except Exception:  # noqa: BLE001
+            pass
         return _hold_cleared_row('验证完成，暂停已解除')
     _note_verify(result or 'still_held')
     state, message, step = VERIFY_RESULT_TEXT.get(result, ('captcha', '验证窗口关了，暂停还在', SOLUTIONS['CAPTCHA_REQUIRED'][2]))
